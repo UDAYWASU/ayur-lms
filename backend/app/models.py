@@ -1,0 +1,121 @@
+import enum
+from datetime import date, datetime, time
+from sqlalchemy import Column, DateTime, Enum, ForeignKey, Table, UniqueConstraint, func
+from sqlalchemy.orm import Mapped, mapped_column
+from .db import Base
+
+def E(e): return Enum(e, native_enum=False, length=20)
+def FK(t, **kw): return mapped_column(ForeignKey(f"{t}.id"), **kw)
+
+class Role(str, enum.Enum):
+    super_admin="super_admin"; principal="principal"; hod="hod"; teacher="teacher"; student="student"
+class EnrollStatus(str, enum.Enum):
+    active="active"; promoted="promoted"; carrying="carrying"; detained="detained"; passed="passed"
+class Group(str, enum.Enum):
+    all="all"; A="A"; B="B"
+class Kind(str, enum.Enum):
+    theory="theory"; practical="practical"; activity="activity"
+class VersionStatus(str, enum.Enum):
+    draft="draft"; published="published"
+class SessionStatus(str, enum.Enum):
+    scheduled="scheduled"; conducted="conducted"; missed="missed"; substituted="substituted"; cancelled="cancelled"
+
+class Department(Base):
+    __tablename__ = "departments"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(unique=True)
+
+class User(Base):
+    __tablename__ = "users"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    login_id: Mapped[str] = mapped_column(unique=True)
+    name: Mapped[str]
+    password_hash: Mapped[str]
+    role: Mapped[Role] = mapped_column(E(Role))
+    department_id: Mapped[int | None] = FK("departments")
+    created_by: Mapped[int | None] = FK("users")
+    is_active: Mapped[bool] = mapped_column(default=True)
+    must_change_password: Mapped[bool] = mapped_column(default=True)
+
+class Subject(Base):
+    __tablename__ = "subjects"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    code: Mapped[str] = mapped_column(unique=True)
+    name: Mapped[str]
+    phase: Mapped[int]
+    department_id: Mapped[int | None] = FK("departments")
+
+class ClassTerm(Base):
+    __tablename__ = "class_terms"
+    __table_args__ = (UniqueConstraint("batch_no", "phase"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    batch_no: Mapped[int]
+    phase: Mapped[int]
+    start_date: Mapped[date]
+    end_date: Mapped[date | None]
+    is_active: Mapped[bool] = mapped_column(default=True)
+
+class Enrollment(Base):
+    __tablename__ = "enrollments"
+    __table_args__ = (UniqueConstraint("student_id", "term_id"), UniqueConstraint("term_id", "roll_no"))
+    id: Mapped[int] = mapped_column(primary_key=True)
+    student_id: Mapped[int] = FK("users")
+    term_id: Mapped[int] = FK("class_terms")
+    roll_no: Mapped[str]
+    batch_group: Mapped[Group] = mapped_column(E(Group))
+    status: Mapped[EnrollStatus] = mapped_column(E(EnrollStatus), default=EnrollStatus.active)
+
+class Offering(Base):
+    __tablename__ = "offerings"
+    __table_args__ = (UniqueConstraint("term_id", "subject_id"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    term_id: Mapped[int] = FK("class_terms")
+    subject_id: Mapped[int] = FK("subjects")
+
+class TimetableVersion(Base):
+    __tablename__ = "timetable_versions"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    term_id: Mapped[int] = FK("class_terms", index=True)
+    effective_from: Mapped[date]
+    status: Mapped[VersionStatus] = mapped_column(E(VersionStatus), default=VersionStatus.draft)
+
+slot_teachers = Table(
+    "slot_teachers", Base.metadata,
+    Column("slot_id", ForeignKey("slots.id", ondelete="CASCADE"), primary_key=True),
+    Column("teacher_id", ForeignKey("users.id"), primary_key=True),
+)
+
+class Slot(Base):
+    __tablename__ = "slots"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    version_id: Mapped[int] = FK("timetable_versions", index=True)
+    weekday: Mapped[int]                       # 0 = Monday
+    start_time: Mapped[time]
+    end_time: Mapped[time]
+    offering_id: Mapped[int | None] = FK("offerings")
+    label: Mapped[str | None]                  # Library, Sports, Seminar
+    batch_group: Mapped[Group] = mapped_column(E(Group), default=Group.all)
+    kind: Mapped[Kind] = mapped_column(E(Kind))
+
+class ClassSession(Base):
+    __tablename__ = "class_sessions"
+    __table_args__ = (UniqueConstraint("slot_id", "on_date"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    slot_id: Mapped[int | None] = FK("slots")
+    offering_id: Mapped[int] = FK("offerings", index=True)
+    on_date: Mapped[date] = mapped_column(index=True)
+    start_time: Mapped[time]
+    end_time: Mapped[time]
+    batch_group: Mapped[Group] = mapped_column(E(Group))
+    kind: Mapped[Kind] = mapped_column(E(Kind))
+    status: Mapped[SessionStatus] = mapped_column(E(SessionStatus), default=SessionStatus.scheduled)
+    taken_by: Mapped[int | None] = FK("users")
+    topic: Mapped[str | None]
+    marked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # starts 24h window
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+class Attendance(Base):
+    __tablename__ = "attendance"
+    session_id: Mapped[int] = FK("class_sessions", primary_key=True)
+    enrollment_id: Mapped[int] = FK("enrollments", primary_key=True)
+    present: Mapped[bool]
