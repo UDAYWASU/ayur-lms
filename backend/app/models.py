@@ -1,7 +1,7 @@
 import enum
 from datetime import date, datetime, time
 from sqlalchemy import Column, DateTime, Enum, ForeignKey, Table, UniqueConstraint, func
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 from .db import Base
 
 def E(e): return Enum(e, native_enum=False, length=20)
@@ -96,6 +96,7 @@ class Slot(Base):
     label: Mapped[str | None]                  # Library, Sports, Seminar
     batch_group: Mapped[Group] = mapped_column(E(Group), default=Group.all)
     kind: Mapped[Kind] = mapped_column(E(Kind))
+    teachers: Mapped[list[User]] = relationship(secondary=slot_teachers)
 
 class ClassSession(Base):
     __tablename__ = "class_sessions"
