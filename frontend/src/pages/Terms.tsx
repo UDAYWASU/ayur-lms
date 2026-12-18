@@ -1,86 +1,200 @@
 import { useEffect, useState } from 'react'
 import { api, upload } from '../api'
 import { termLabel, type Term } from '../components/Grid'
+import { useFetch } from '../hooks/useFetch'
+import {
+  Badge,
+  Button,
+  Card,
+  ColdStartNotice,
+  EmptyState,
+  ErrorState,
+  Input,
+  PageHeader,
+  Skeleton,
+} from '../components/ui'
 import { downloadCsv } from './Users'
 
 type Stu = { enrollment_id: number; login_id: string; name: string; roll_no: string; group: string; status: string }
 
 export default function Terms() {
-  const [terms, setTerms] = useState<Term[]>([])
   const [sel, setSel] = useState<number>()
-  const [students, setStudents] = useState<Stu[]>([])
   const [f, setF] = useState({ batch_no: '', phase: '1', start_date: '' })
   const [accounts, setAccounts] = useState<{ login_id: string; temp_password: string }[]>([])
   const [err, setErr] = useState('')
-  const cls = 'rounded border p-2 text-sm'
+  const [creating, setCreating] = useState(false)
+  const [importing, setImporting] = useState(false)
 
-  const loadTerms = () => api('/terms').then((t: Term[]) => { setTerms(t); setSel(s => s ?? t[0]?.id) })
-  useEffect(() => { loadTerms().catch(e => setErr(e.message)) }, [])
-  const loadStudents = () => sel ? api(`/terms/${sel}/students`).then(setStudents) : undefined
-  useEffect(() => { loadStudents()?.catch(e => setErr(e.message)) }, [sel])
+  const termsFetch = useFetch<Term[]>(() => api('/terms'), [])
+  useEffect(() => {
+    if (termsFetch.data?.length && sel === undefined) {
+      setSel(termsFetch.data[0].id)
+    }
+  }, [termsFetch.data, sel])
+
+  const studentsFetch = useFetch<Stu[]>(
+    () => api(`/terms/${sel}/students`),
+    [sel],
+    { enabled: sel !== undefined },
+  )
 
   const addTerm = async () => {
     setErr('')
+    setCreating(true)
     try {
-      const r = await api('/terms', { body: { batch_no: Number(f.batch_no), phase: Number(f.phase), start_date: f.start_date } })
-      await loadTerms(); setSel(r.id)
-    } catch (e: any) { setErr(e.message) }
+      const r = await api('/terms', {
+        body: { batch_no: Number(f.batch_no), phase: Number(f.phase), start_date: f.start_date },
+      })
+      termsFetch.reload()
+      setSel(r.id)
+      setF({ batch_no: '', phase: '1', start_date: '' })
+    } catch (e: any) {
+      setErr(e.message)
+    } finally {
+      setCreating(false)
+    }
   }
+
   const onFile = async (file?: File) => {
     if (!file || !sel) return
     setErr('')
+    setImporting(true)
     try {
       const r = await upload(`/terms/${sel}/students/import`, file)
       setAccounts(r.new_accounts)
-      await loadStudents()
-    } catch (e: any) { setErr(e.message) }
+      studentsFetch.reload()
+    } catch (e: any) {
+      setErr(e.message)
+    } finally {
+      setImporting(false)
+    }
   }
 
+  const students = studentsFetch.data ?? []
+
   return (
-    <div className="space-y-4">
-      <h1 className="text-xl font-bold">Classes & students</h1>
+    <div className="space-y-6">
+      <PageHeader title="Classes & students" description="Create batch terms and import student rosters via CSV." />
 
-      <div className="flex flex-wrap items-end gap-2 rounded bg-white p-3 shadow">
-        <b className="mr-2">New class</b>
-        <input className={cls} type="number" placeholder="Batch no." value={f.batch_no} onChange={e => setF({ ...f, batch_no: e.target.value })} />
-        <select className={cls} value={f.phase} onChange={e => setF({ ...f, phase: e.target.value })}>
-          <option value="1">I Professional</option><option value="2">II Professional</option><option value="3">III Professional</option></select>
-        <input className={cls} type="date" value={f.start_date} onChange={e => setF({ ...f, start_date: e.target.value })} />
-        <button onClick={addTerm} className="rounded bg-emerald-700 px-3 py-2 text-sm text-white">Create</button>
-      </div>
+      {(termsFetch.slow && termsFetch.loading) && <ColdStartNotice />}
 
-      <div className="flex flex-wrap items-center gap-2">
-        <select className={cls} value={sel ?? ''} onChange={e => { setSel(Number(e.target.value)); setAccounts([]) }}>
-          {terms.map(t => <option key={t.id} value={t.id}>{termLabel(t)}{t.is_active ? '' : ' (closed)'}</option>)}</select>
-        <label className="cursor-pointer rounded bg-sky-600 px-3 py-2 text-sm text-white">
-          Import students (CSV)
-          <input type="file" accept=".csv" hidden onChange={e => { onFile(e.target.files?.[0]); e.target.value = '' }} />
+      <Card className="p-4">
+        <div className="flex flex-wrap items-end gap-3">
+          <Input label="Batch no." type="number" placeholder="e.g. 24" value={f.batch_no} onChange={e => setF({ ...f, batch_no: e.target.value })} className="w-28" />
+          <div className="space-y-1.5">
+            <label htmlFor="term-phase" className="block text-sm font-medium text-ink">Professional</label>
+            <select
+              id="term-phase"
+              className="min-h-10 rounded-md border border-line-strong bg-surface px-3 text-sm text-ink"
+              value={f.phase}
+              onChange={e => setF({ ...f, phase: e.target.value })}
+            >
+              <option value="1">I Professional</option>
+              <option value="2">II Professional</option>
+              <option value="3">III Professional</option>
+            </select>
+          </div>
+          <Input label="Start date" type="date" value={f.start_date} onChange={e => setF({ ...f, start_date: e.target.value })} className="w-auto" />
+          <Button variant="primary" loading={creating} onClick={addTerm}>
+            Create
+          </Button>
+        </div>
+      </Card>
+
+      <div className="flex flex-wrap items-center gap-3">
+        <select
+          aria-label="Selected class"
+          className="min-h-10 rounded-md border border-line-strong bg-surface px-3 text-sm text-ink"
+          value={sel ?? ''}
+          onChange={e => {
+            setSel(Number(e.target.value))
+            setAccounts([])
+          }}
+        >
+          {(termsFetch.data ?? []).map(t => (
+            <option key={t.id} value={t.id}>
+              {termLabel(t)}
+              {t.is_active ? '' : ' (closed)'}
+            </option>
+          ))}
+        </select>
+        <label className="inline-flex min-h-10 cursor-pointer items-center rounded-md border border-line-strong bg-surface px-3.5 text-sm font-medium text-ink hover:bg-surface-subtle">
+          {importing ? 'Importing…' : 'Import students (CSV)'}
+          <input
+            type="file"
+            accept=".csv"
+            hidden
+            disabled={importing}
+            onChange={e => {
+              onFile(e.target.files?.[0])
+              e.target.value = ''
+            }}
+          />
         </label>
-        <span className="text-xs text-gray-500">Header: login_id,name,roll_no,group</span>
+        <span className="text-xs text-ink-subtle">Header: login_id,name,roll_no,group</span>
       </div>
 
       {accounts.length > 0 && (
-        <div className="rounded border border-amber-300 bg-amber-50 p-3 text-sm">
-          {accounts.length} new accounts created. Passwords are shown only once.
-          <button className="ml-3 underline" onClick={() => downloadCsv('student-passwords.csv', accounts)}>Download CSV</button>
-          <button className="ml-3 underline" onClick={() => setAccounts([])}>Dismiss</button>
+        <div className="flex flex-wrap items-center gap-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+          <span>{accounts.length} new accounts created. Temporary passwords are shown only once.</span>
+          <Button onClick={() => downloadCsv('student-passwords.csv', accounts)} className="min-h-9 px-3 text-xs">
+            Download CSV
+          </Button>
+          <Button variant="ghost" onClick={() => setAccounts([])} className="min-h-9 px-3 text-xs">
+            Dismiss
+          </Button>
         </div>
       )}
-      {err && <p className="text-sm text-red-600">{err}</p>}
 
-      <table className="w-full overflow-hidden rounded bg-white text-sm shadow">
-        <thead className="bg-gray-50 text-left">
-          <tr><th className="p-2">Roll no.</th><th>Name</th><th>Login ID</th><th>Group</th><th>Status</th></tr>
-        </thead>
-        <tbody>
-          {students.map(s => (
-            <tr key={s.enrollment_id} className="border-t">
-              <td className="p-2">{s.roll_no}</td><td>{s.name}</td><td>{s.login_id}</td><td>{s.group}</td><td>{s.status}</td>
-            </tr>
-          ))}
-          {!students.length && <tr><td className="p-3 text-gray-500" colSpan={5}>No students in this class yet.</td></tr>}
-        </tbody>
-      </table>
+      {err && <ErrorState message={err} />}
+      {studentsFetch.error && !studentsFetch.loading && (
+        <ErrorState message={studentsFetch.error} onRetry={studentsFetch.reload} />
+      )}
+
+      <Card className="overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="min-w-full border-collapse text-sm">
+            <thead className="bg-surface-subtle">
+              <tr className="border-b border-line text-left text-xs font-medium text-ink-muted">
+                <th className="px-4 py-2.5">Roll no.</th>
+                <th className="px-4 py-2.5">Name</th>
+                <th className="px-4 py-2.5">Login ID</th>
+                <th className="px-4 py-2.5">Group</th>
+                <th className="px-4 py-2.5">Status</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-line">
+              {studentsFetch.loading &&
+                Array.from({ length: 5 }).map((_, i) => (
+                  <tr key={i}>
+                    <td colSpan={5} className="p-3">
+                      <Skeleton className="h-4 w-full" />
+                    </td>
+                  </tr>
+                ))}
+              {!studentsFetch.loading && students.length === 0 && (
+                <tr>
+                  <td colSpan={5}>
+                    <EmptyState title="No students in this class yet" />
+                  </td>
+                </tr>
+              )}
+              {!studentsFetch.loading &&
+                students.map(s => (
+                  <tr key={s.enrollment_id} className="hover:bg-surface-subtle/60">
+                    <td className="px-4 py-2.5 tabular-nums">{s.roll_no}</td>
+                    <td className="px-4 py-2.5 font-medium text-ink">{s.name}</td>
+                    <td className="px-4 py-2.5 text-ink-muted">{s.login_id}</td>
+                    <td className="px-4 py-2.5">{s.group}</td>
+                    <td className="px-4 py-2.5">
+                      <Badge tone={s.status === 'active' ? 'success' : 'warning'}>{s.status}</Badge>
+                    </td>
+                  </tr>
+                ))}
+            </tbody>
+          </table>
+        </div>
+      </Card>
     </div>
   )
 }

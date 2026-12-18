@@ -1,2 +1,74 @@
 @import "tailwindcss";
-body { @apply bg-gray-100 text-gray-900; }
+
+@theme {
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --color-canvas: #F7F7F5;
+  --color-surface: #FFFFFF;
+  --color-surface-subtle: #F2F2EE;
+  --color-line: #E4E4DE;
+  --color-line-strong: #CECEC6;
+  --color-ink: #1C1C19;
+  --color-ink-muted: #5F5F57;
+  --color-ink-subtle: #8A8A80;
+  --color-accent: #2D5F4C;
+  --color-accent-hover: #244D3D;
+  --color-accent-soft: #EEF4F1;
+}
+
+@layer base {
+  html {
+    background-color: var(--color-canvas);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  *:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+}
+
+@media print {
+  @page {
+    size: A4 landscape;
+    margin: 10mm;
+  }
+
+  html,
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+    font-size: 9pt;
+  }
+
+  aside,
+  header[data-app-shell],
+  .no-print {
+    display: none !important;
+  }
+
+  main {
+    padding: 0 !important;
+    margin: 0 !important;
+    max-width: none !important;
+  }
+
+  .print-full {
+    overflow: visible !important;
+    border: none !important;
+  }
+
+  table {
+    width: 100% !important;
+    page-break-inside: avoid;
+    font-size: 8pt !important;
+  }
+
+  th,
+  td {
+    padding: 4px 6px !important;
+    border-color: #d1d5db !important;
+  }
+}

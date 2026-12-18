@@ -1,83 +1,228 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api'
 import { termLabel, type Term } from '../components/Grid'
+import { useFetch } from '../hooks/useFetch'
+import {
+  Card,
+  ColdStartNotice,
+  EmptyState,
+  ErrorState,
+  Input,
+  PageHeader,
+  Skeleton,
+} from '../components/ui'
 import { Badge, hm, prof, today, type Sess } from './Sessions'
 
 const ago = (n: number) => new Date(Date.now() - n * 864e5).toLocaleDateString('en-CA')
+const SUMMARY_KEYS = ['conducted', 'substituted', 'missed', 'cancelled', 'scheduled'] as const
 
 export default function Monitoring() {
   const [start, setStart] = useState(ago(6))
   const [end, setEnd] = useState(today())
-  const [data, setData] = useState<{ summary: Record<string, number>; sessions: Sess[] } | null>(null)
-  const [terms, setTerms] = useState<Term[]>([])
   const [termId, setTermId] = useState<number>()
-  const [rep, setRep] = useState<any[]>([])
   const [shortOnly, setShortOnly] = useState(true)
-  const [err, setErr] = useState('')
 
+  const mon = useFetch<{ summary: Record<string, number>; sessions: Sess[] }>(
+    () => api(`/monitoring?start=${start}&end=${end}`),
+    [start, end],
+  )
+
+  const termsFetch = useFetch<Term[]>(() => api('/terms'), [])
   useEffect(() => {
-    setErr('')
-    api(`/monitoring?start=${start}&end=${end}`).then(setData).catch(e => setErr(e.message))
-  }, [start, end])
-  useEffect(() => { api('/terms').then((t: Term[]) => { setTerms(t); setTermId(t[0]?.id) }) }, [])
-  useEffect(() => { if (termId) api(`/terms/${termId}/attendance-report`).then(setRep).catch(e => setErr(e.message)) }, [termId])
+    if (termsFetch.data?.length && termId === undefined) {
+      setTermId(termsFetch.data[0].id)
+    }
+  }, [termsFetch.data, termId])
 
-  const th = 'p-2 text-left'
+  const repFetch = useFetch<any[]>(
+    () => api(`/terms/${termId}/attendance-report`),
+    [termId],
+    { enabled: termId !== undefined },
+  )
+
+  const filteredRep = (repFetch.data ?? []).filter(r => !shortOnly || r.short)
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
+      <PageHeader
+        title="Lecture monitoring"
+        description="Track session outcomes across a window of up to 31 days."
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <Input type="date" aria-label="Start date" value={start} onChange={e => setStart(e.target.value)} className="w-auto" />
+            <span className="text-xs text-ink-subtle">to</span>
+            <Input type="date" aria-label="End date" value={end} max={today()} onChange={e => setEnd(e.target.value)} className="w-auto" />
+          </div>
+        }
+      />
+
+      {mon.slow && mon.loading && <ColdStartNotice />}
+
       <section className="space-y-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <h1 className="text-xl font-bold">Lecture monitoring</h1>
-          <input type="date" className="rounded border p-1" value={start} onChange={e => setStart(e.target.value)} />
-          <span>to</span>
-          <input type="date" className="rounded border p-1" value={end} max={today()} onChange={e => setEnd(e.target.value)} />
-          <span className="text-xs text-gray-500">(up to 31 days)</span>
-        </div>
-        {err && <p className="text-red-600">{err}</p>}
-        {data && <div className="flex flex-wrap gap-3 text-sm">
-          {['conducted', 'substituted', 'missed', 'cancelled', 'scheduled'].map(k =>
-            <span key={k} className="rounded bg-white px-3 py-2 shadow"><Badge s={k} /> <b className="ml-1">{data.summary[k] ?? 0}</b></span>)}
-        </div>}
-        <div className="overflow-x-auto rounded bg-white shadow">
-          <table className="w-full text-sm">
-            <thead className="bg-gray-50"><tr>
-              <th className={th}>Date</th><th className={th}>Time</th><th className={th}>Class</th><th className={th}>Scheduled</th>
-              <th className={th}>Taken by</th><th className={th}>Topic / reason</th><th className={th}>Status</th></tr></thead>
-            <tbody>
-              {data?.sessions.map(s => (
-                <tr key={s.id} className="border-t">
-                  <td className="p-2">{s.date}</td><td>{hm(s.start_time)}–{hm(s.end_time)}</td>
-                  <td>{s.subject} · B{s.batch_no} {prof(s.phase)}{s.group !== 'all' && ` (${s.group})`}</td>
-                  <td>{s.teachers.join(', ')}</td><td>{s.taken_by ?? '—'}</td><td>{s.topic ?? '—'}</td><td><Badge s={s.status} /></td>
-                </tr>))}
-            </tbody>
-          </table>
-        </div>
+        {mon.error && !mon.loading && <ErrorState message={mon.error} onRetry={mon.reload} />}
+
+        {mon.loading ? (
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+            {SUMMARY_KEYS.map(k => (
+              <Card key={k} className="p-3.5 space-y-2">
+                <Skeleton className="h-3 w-16" />
+                <Skeleton className="h-6 w-10" />
+              </Card>
+            ))}
+          </div>
+        ) : mon.data && (
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+            {SUMMARY_KEYS.map(k => (
+              <Card key={k} className="px-4 py-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs capitalize text-ink-muted">{k}</span>
+                  <Badge s={k} />
+                </div>
+                <p className="mt-1.5 text-xl font-semibold tabular-nums text-ink">
+                  {mon.data?.summary[k] ?? 0}
+                </p>
+              </Card>
+            ))}
+          </div>
+        )}
+
+        <Card className="overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="min-w-full border-collapse text-sm">
+              <thead className="bg-surface-subtle">
+                <tr className="border-b border-line text-left text-xs font-medium text-ink-muted">
+                  <th className="sticky top-0 px-3 py-2.5">Date</th>
+                  <th className="sticky top-0 px-3 py-2.5">Time</th>
+                  <th className="sticky top-0 px-3 py-2.5">Class</th>
+                  <th className="sticky top-0 px-3 py-2.5">Scheduled</th>
+                  <th className="sticky top-0 px-3 py-2.5">Taken by</th>
+                  <th className="sticky top-0 px-3 py-2.5">Topic / reason</th>
+                  <th className="sticky top-0 px-3 py-2.5">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-line">
+                {mon.loading &&
+                  Array.from({ length: 5 }).map((_, i) => (
+                    <tr key={i}>
+                      <td colSpan={7} className="p-3">
+                        <Skeleton className="h-4 w-full" />
+                      </td>
+                    </tr>
+                  ))}
+                {!mon.loading && mon.data && mon.data.sessions.length === 0 && (
+                  <tr>
+                    <td colSpan={7}>
+                      <EmptyState title="No sessions in this date range" />
+                    </td>
+                  </tr>
+                )}
+                {!mon.loading &&
+                  mon.data?.sessions.map(s => (
+                    <tr key={s.id} className="hover:bg-surface-subtle/60">
+                      <td className="whitespace-nowrap px-3 py-2.5 tabular-nums">{s.date}</td>
+                      <td className="whitespace-nowrap px-3 py-2.5 tabular-nums">
+                        {hm(s.start_time)}–{hm(s.end_time)}
+                      </td>
+                      <td className="px-3 py-2.5">
+                        {s.subject} · B{s.batch_no} {prof(s.phase)}
+                        {s.group !== 'all' && ` (${s.group})`}
+                      </td>
+                      <td className="px-3 py-2.5 text-ink-muted">{s.teachers.join(', ')}</td>
+                      <td className="px-3 py-2.5 text-ink-muted">{s.taken_by ?? '—'}</td>
+                      <td className="px-3 py-2.5">{s.topic ?? '—'}</td>
+                      <td className="px-3 py-2.5">
+                        <Badge s={s.status} />
+                      </td>
+                    </tr>
+                  ))}
+              </tbody>
+            </table>
+          </div>
+        </Card>
       </section>
 
       <section className="space-y-3">
-        <div className="flex flex-wrap items-center gap-3">
-          <h2 className="text-lg font-bold">Student attendance</h2>
-          <select className="rounded border p-1" value={termId ?? ''} onChange={e => setTermId(Number(e.target.value))}>
-            {terms.map(t => <option key={t.id} value={t.id}>{termLabel(t)}</option>)}</select>
-          <label className="text-sm"><input type="checkbox" checked={shortOnly} onChange={e => setShortOnly(e.target.checked)} /> Below 75% only</label>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-base font-semibold text-ink">Student attendance</h2>
+          <div className="flex flex-wrap items-center gap-3">
+            <select
+              aria-label="Class term"
+              className="min-h-10 rounded-md border border-line-strong bg-surface px-3 text-sm text-ink"
+              value={termId ?? ''}
+              onChange={e => setTermId(Number(e.target.value))}
+            >
+              {(termsFetch.data ?? []).map(t => (
+                <option key={t.id} value={t.id}>
+                  {termLabel(t)}
+                </option>
+              ))}
+            </select>
+            <label className="inline-flex min-h-10 cursor-pointer items-center gap-2 text-sm text-ink-muted">
+              <input
+                type="checkbox"
+                checked={shortOnly}
+                onChange={e => setShortOnly(e.target.checked)}
+                className="rounded border-line-strong accent-accent"
+              />
+              Below 75% only
+            </label>
+          </div>
         </div>
-        <div className="overflow-x-auto rounded bg-white shadow">
-          <table className="w-full text-sm">
-            <thead className="bg-gray-50"><tr>
-              <th className={th}>Roll</th><th className={th}>Name</th><th className={th}>Subject</th><th className={th}>Type</th>
-              <th className={th}>Hours</th><th className={th}>%</th></tr></thead>
-            <tbody>
-              {rep.filter(r => !shortOnly || r.short).map((r, i) => (
-                <tr key={i} className="border-t">
-                  <td className="p-2">{r.roll_no}</td><td>{r.name}</td><td>{r.subject}</td><td>{r.kind}</td>
-                  <td>{+r.attended.toFixed(1)} / {+r.total.toFixed(1)}</td>
-                  <td className={r.short ? 'font-bold text-red-600' : ''}>{r.percent}%</td>
-                </tr>))}
-              {!rep.length && <tr><td colSpan={6} className="p-3 text-gray-500">No attendance recorded yet.</td></tr>}
-            </tbody>
-          </table>
-        </div>
+
+        {repFetch.error && !repFetch.loading && (
+          <ErrorState message={repFetch.error} onRetry={repFetch.reload} />
+        )}
+
+        <Card className="overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="min-w-full border-collapse text-sm">
+              <thead className="bg-surface-subtle">
+                <tr className="border-b border-line text-left text-xs font-medium text-ink-muted">
+                  <th className="sticky top-0 px-3 py-2.5">Roll</th>
+                  <th className="sticky top-0 px-3 py-2.5">Name</th>
+                  <th className="sticky top-0 px-3 py-2.5">Subject</th>
+                  <th className="sticky top-0 px-3 py-2.5">Type</th>
+                  <th className="sticky top-0 px-3 py-2.5">Hours</th>
+                  <th className="sticky top-0 px-3 py-2.5">%</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-line">
+                {repFetch.loading &&
+                  Array.from({ length: 4 }).map((_, i) => (
+                    <tr key={i}>
+                      <td colSpan={6} className="p-3">
+                        <Skeleton className="h-4 w-full" />
+                      </td>
+                    </tr>
+                  ))}
+                {!repFetch.loading && filteredRep.length === 0 && (
+                  <tr>
+                    <td colSpan={6}>
+                      <EmptyState
+                        title={shortOnly ? 'No attendance shortages' : 'No attendance recorded yet'}
+                      />
+                    </td>
+                  </tr>
+                )}
+                {!repFetch.loading &&
+                  filteredRep.map((r, i) => (
+                    <tr key={i} className="hover:bg-surface-subtle/60">
+                      <td className="px-3 py-2.5 tabular-nums">{r.roll_no}</td>
+                      <td className="px-3 py-2.5">{r.name}</td>
+                      <td className="px-3 py-2.5">{r.subject}</td>
+                      <td className="px-3 py-2.5 text-ink-muted">{r.kind}</td>
+                      <td className="px-3 py-2.5 tabular-nums">
+                        {+r.attended.toFixed(1)} / {+r.total.toFixed(1)}
+                      </td>
+                      <td className={`px-3 py-2.5 tabular-nums ${r.short ? 'font-semibold text-red-700' : 'text-ink'}`}>
+                        {r.percent}%
+                      </td>
+                    </tr>
+                  ))}
+              </tbody>
+            </table>
+          </div>
+        </Card>
       </section>
     </div>
   )
