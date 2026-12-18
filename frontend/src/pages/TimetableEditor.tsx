@@ -85,7 +85,10 @@ export default function TimetableEditor() {
     setVersions(v)
     setVid(pick ?? v.find(x => x.status === 'draft')?.id ?? v[0]?.id)
   }
-  const loadData = (id?: number) => id ? api(`/versions/${id}`).then(setData) : setData(null)
+const loadData = (id?: number) =>
+  id
+    ? api(`/versions/${id}`).then(setData)
+    : Promise.resolve(setData(null))
 
   useEffect(() => {
     api('/terms').then((t: Term[]) => { setTerms(t); setTermId(t[0]?.id) })

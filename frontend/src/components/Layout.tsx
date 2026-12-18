@@ -9,7 +9,7 @@ export default function Layout() {
   if (r === 'student') links.push(['/my-attendance', 'My attendance'])
   else links.push(['/sessions', 'Attendance'])
   if (r === 'super_admin' || r === 'principal' || r === 'hod') links.push(['/monitoring', 'Monitoring'], ['/users', 'Users'])
-  if (r === 'super_admin') links.push(['/terms', 'Classes & students'], ['/timetable/edit', 'Edit timetable'])
+  if (r === 'super_admin') links.push(['/terms', 'Classes & students'], ['/promotion', 'Promotion'], ['/timetable/edit', 'Edit timetable'])
   return (
     <div className="min-h-screen">
       <header className="bg-emerald-800 text-white">

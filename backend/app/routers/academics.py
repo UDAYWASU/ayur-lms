@@ -46,8 +46,8 @@ def add_term(body: NewTerm, db: Session = Depends(get_db), _=Depends(admin)):
 def students(term_id: int, db: Session = Depends(get_db), _=Depends(staff)):
     q = (select(Enrollment, User).join(User, User.id == Enrollment.student_id)
          .where(Enrollment.term_id == term_id).order_by(Enrollment.roll_no))
-    return [{"enrollment_id": e.id, "login_id": u.login_id, "name": u.name, "roll_no": e.roll_no,
-             "group": e.batch_group, "status": e.status} for e, u in db.execute(q)]
+    return [{"enrollment_id": e.id, "student_id": u.id, "login_id": u.login_id, "name": u.name,
+             "roll_no": e.roll_no, "group": e.batch_group, "status": e.status} for e, u in db.execute(q)]
 
 @router.post("/terms/{term_id}/students/import")
 def import_students(term_id: int, file: UploadFile, db: Session = Depends(get_db), me: User = Depends(admin)):

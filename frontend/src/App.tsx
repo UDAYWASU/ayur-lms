@@ -16,6 +16,7 @@ import Subjects from './pages/Subjects'
 import Subject from './pages/Subject'
 import TestManage from './pages/TestManage'
 import TakeTest from './pages/TakeTest'
+import Promotion from './pages/Promotion'
 
 
 
@@ -43,6 +44,7 @@ export default function App() {
           <Route path="timetable" element={<Timetable />} />
         </Route>
         <Route element={<Guard roles={['super_admin']} />}>
+          <Route path="promotion" element={<Promotion />} />
           <Route path="terms" element={<Terms />} />
           <Route path="timetable/edit" element={<TimetableEditor />} />
         </Route>

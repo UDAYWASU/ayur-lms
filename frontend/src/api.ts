@@ -1,8 +1,13 @@
 const BASE = import.meta.env.VITE_API_URL
 
 export class ApiError extends Error {
-  constructor(public status: number, public detail: any) {
-    super(typeof detail === 'string' ? detail : 'Request failed')
+  status: number;
+  detail: any;
+
+  constructor(status: number, detail: any) {
+    super(typeof detail === 'string' ? detail : JSON.stringify(detail));
+    this.status = status;
+    this.detail = detail;
   }
 }
 
