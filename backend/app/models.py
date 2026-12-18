@@ -1,6 +1,6 @@
 import enum
 from datetime import date, datetime, time
-from sqlalchemy import Column, DateTime, Enum, ForeignKey, Table, UniqueConstraint, func
+from sqlalchemy import JSON, Column, DateTime, Enum, ForeignKey, Table, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from .db import Base
 
@@ -160,3 +160,53 @@ class Submission(Base):
     marks: Mapped[int | None]
     remarks: Mapped[str | None]
     graded_by: Mapped[int | None] = FK("users")
+
+
+class TestKind(str, enum.Enum):
+    written="written"; mcq="mcq"
+class TestType(str, enum.Enum):
+    periodical="periodical"; term_test="term_test"; other="other"
+
+class Test(Base):
+    __tablename__ = "tests"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    offering_id: Mapped[int] = FK("offerings", index=True)
+    title: Mapped[str]
+    kind: Mapped[TestKind] = mapped_column(E(TestKind))
+    test_type: Mapped[TestType] = mapped_column(E(TestType))
+    max_marks: Mapped[int] = mapped_column(default=0)
+    held_on: Mapped[date | None]
+    duration_min: Mapped[int | None]
+    opens_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    closes_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    published: Mapped[bool] = mapped_column(default=False)
+    results_released: Mapped[bool] = mapped_column(default=False)
+    created_by: Mapped[int] = FK("users")
+
+class Question(Base):
+    __tablename__ = "questions"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    test_id: Mapped[int] = FK("tests", index=True)
+    position: Mapped[int]
+    text: Mapped[str]
+    options: Mapped[list] = mapped_column(JSON)
+    correct: Mapped[int]
+    marks: Mapped[int] = mapped_column(default=1)
+
+class Attempt(Base):
+    __tablename__ = "attempts"
+    __table_args__ = (UniqueConstraint("test_id", "enrollment_id"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    test_id: Mapped[int] = FK("tests")
+    enrollment_id: Mapped[int] = FK("enrollments")
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    answers: Mapped[dict] = mapped_column(JSON, default=dict)
+
+class Result(Base):
+    __tablename__ = "results"
+    __table_args__ = (UniqueConstraint("test_id", "enrollment_id"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    test_id: Mapped[int] = FK("tests", index=True)
+    enrollment_id: Mapped[int] = FK("enrollments")
+    marks: Mapped[float | None]  # None on a saved row means absent
