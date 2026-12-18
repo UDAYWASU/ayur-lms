@@ -12,6 +12,11 @@ import Sessions from './pages/Sessions'
 import Mark from './pages/Mark'
 import Monitoring from './pages/Monitoring'
 import MyAttendance from './pages/MyAttendance'
+import Subjects from './pages/Subjects'
+import Subject from './pages/Subject'
+import TestManage from './pages/TestManage'
+import TakeTest from './pages/TakeTest'
+
 
 
 function Guard({ roles }: { roles?: Role[] }) {
@@ -29,6 +34,10 @@ export default function App() {
         <Route path="/login" element={<Login />} />
         <Route path="/change-password" element={<ChangePassword />} />
         <Route element={<Guard />}>
+          <Route path="subjects" element={<Subjects />} />
+          <Route path="subjects/:oid" element={<Subject />} />
+          <Route path="subjects/:oid/tests/:tid" element={<TestManage />} />
+          <Route path="subjects/:oid/tests/:tid/take" element={<TakeTest />} />
           <Route path="users" element={<Users />} />
           <Route index element={<Home />} />
           <Route path="timetable" element={<Timetable />} />

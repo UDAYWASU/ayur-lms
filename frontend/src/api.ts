@@ -36,3 +36,17 @@ export async function upload<T = any>(path: string, file: File): Promise<T> {
   if (!res.ok) throw new ApiError(res.status, data?.detail ?? 'Upload failed')
   return data
 }
+
+
+
+export async function putFile(signPath: string, file: File) {
+  const s = await api(signPath, { body: { filename: file.name, content_type: file.type, size: file.size } })
+  const r = await fetch(s.url, { method: 'PUT', headers: { 'Content-Type': s.content_type }, body: file })
+  if (!r.ok) throw new Error('Upload to storage failed. Check the R2 CORS settings.')
+  return { key: s.key as string, name: file.name }
+}
+
+export async function download(path: string) {
+  const { url } = await api(path)
+  window.location.href = url
+}
