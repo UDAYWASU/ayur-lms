@@ -5,7 +5,9 @@ export default function Layout() {
   const { session, logout } = useAuth()
   const links = [['/', 'Home'], ['/timetable', 'Timetable']]
   const r = session?.role
-  if (r === 'super_admin' || r === 'principal' || r === 'hod') links.push(['/users', 'Users'])
+  if (r === 'student') links.push(['/my-attendance', 'My attendance'])
+  else links.push(['/sessions', 'Attendance'])
+  if (r === 'super_admin' || r === 'principal' || r === 'hod') links.push(['/monitoring', 'Monitoring'], ['/users', 'Users'])
   if (r === 'super_admin') links.push(['/terms', 'Classes & students'], ['/timetable/edit', 'Edit timetable'])
   if (session?.role === 'super_admin') links.push(['/timetable/edit', 'Edit timetable'])
   return (

@@ -8,6 +8,11 @@ import Timetable from './pages/Timetable'
 import TimetableEditor from './pages/TimetableEditor'
 import Users from './pages/Users'
 import Terms from './pages/Terms'
+import Sessions from './pages/Sessions'
+import Mark from './pages/Mark'
+import Monitoring from './pages/Monitoring'
+import MyAttendance from './pages/MyAttendance'
+
 
 function Guard({ roles }: { roles?: Role[] }) {
   const { session } = useAuth()
@@ -33,6 +38,16 @@ export default function App() {
           <Route path="timetable/edit" element={<TimetableEditor />} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
+        <Route element={<Guard roles={['super_admin', 'principal', 'hod', 'teacher']} />}>
+          <Route path="sessions" element={<Sessions />} />
+          <Route path="sessions/:id" element={<Mark />} />
+        </Route>
+        <Route element={<Guard roles={['super_admin', 'principal', 'hod']} />}>
+          <Route path="monitoring" element={<Monitoring />} />
+        </Route>
+        <Route element={<Guard roles={['student']} />}>
+          <Route path="my-attendance" element={<MyAttendance />} />
+        </Route>
       </Routes>
     </BrowserRouter>
   )
