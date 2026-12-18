@@ -120,3 +120,43 @@ class Attendance(Base):
     session_id: Mapped[int] = FK("class_sessions", primary_key=True)
     enrollment_id: Mapped[int] = FK("enrollments", primary_key=True)
     present: Mapped[bool]
+
+
+class Material(Base):
+    __tablename__ = "materials"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    offering_id: Mapped[int] = FK("offerings", index=True)
+    title: Mapped[str]
+    description: Mapped[str | None]
+    file_key: Mapped[str | None]
+    file_name: Mapped[str | None]
+    link: Mapped[str | None]
+    uploaded_by: Mapped[int] = FK("users")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+class Assignment(Base):
+    __tablename__ = "assignments"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    offering_id: Mapped[int] = FK("offerings", index=True)
+    title: Mapped[str]
+    description: Mapped[str | None]
+    due_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    max_marks: Mapped[int]
+    file_key: Mapped[str | None]
+    file_name: Mapped[str | None]
+    created_by: Mapped[int] = FK("users")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+class Submission(Base):
+    __tablename__ = "submissions"
+    __table_args__ = (UniqueConstraint("assignment_id", "enrollment_id"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    assignment_id: Mapped[int] = FK("assignments", index=True)
+    enrollment_id: Mapped[int] = FK("enrollments")
+    file_key: Mapped[str]
+    file_name: Mapped[str]
+    submitted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    late: Mapped[bool] = mapped_column(default=False)
+    marks: Mapped[int | None]
+    remarks: Mapped[str | None]
+    graded_by: Mapped[int | None] = FK("users")

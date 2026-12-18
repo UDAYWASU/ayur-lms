@@ -6,6 +6,11 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
     database_url: str
     jwt_secret: str
+    s3_endpoint_url: str
+    s3_access_key_id: str
+    s3_secret_access_key: str
+    s3_region: str = "ap-southeast-1"
+    s3_bucket: str
     cors_origins: list[str] = []
 
 settings = Settings()
