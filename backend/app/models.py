@@ -210,3 +210,14 @@ class Result(Base):
     test_id: Mapped[int] = FK("tests", index=True)
     enrollment_id: Mapped[int] = FK("enrollments")
     marks: Mapped[float | None]  # None on a saved row means absent
+
+
+class Backlog(Base):
+    __tablename__ = "backlogs"
+    __table_args__ = (UniqueConstraint("student_id", "subject_id"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    student_id: Mapped[int] = FK("users", index=True)
+    subject_id: Mapped[int] = FK("subjects")
+    origin_term_id: Mapped[int] = FK("class_terms")
+    cleared: Mapped[bool] = mapped_column(default=False)
+    cleared_on: Mapped[date | None]

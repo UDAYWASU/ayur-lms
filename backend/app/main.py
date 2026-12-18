@@ -2,7 +2,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from .db import settings
 from .routers import auth, users
-from .routers import academics, auth, timetable, users , attendance,content, assessments
+from .routers import academics, auth, timetable, users , attendance,content, assessments,promotion
 
 app = FastAPI(title="Ayur LMS")
 app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins,
@@ -16,4 +16,6 @@ app.include_router(users.router)
 app.include_router(attendance.router)
 app.include_router(content.router)
 app.include_router(assessments.router)
+app.include_router(promotion.router)
+
 
