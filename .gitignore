@@ -4,3 +4,4 @@ __pycache__/
 node_modules/
 dist/
 notes.txt
+frontend/.env
