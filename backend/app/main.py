@@ -19,3 +19,6 @@ app.include_router(assessments.router)
 app.include_router(promotion.router)
 
 
+@app.get("/health")
+def health():
+    return {"ok": True}
