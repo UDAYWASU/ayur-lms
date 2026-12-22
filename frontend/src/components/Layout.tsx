@@ -18,20 +18,27 @@ function getNavGroups(role?: string): NavGroup[] {
 
   const groups: NavGroup[] = [{ label: 'Workspace', items: main }]
 
-  if (role === 'super_admin' || role === 'principal' || role === 'hod') {
-    const admin: [string, string][] = [
-      ['/monitoring', 'Monitoring'],
-      ['/users', 'Users'],
-    ]
-    if (role === 'super_admin') {
-      admin.push(
-        ['/terms', 'Classes & students'],
-        ['/promotion', 'Promotion'],
-        ['/timetable/edit', 'Edit timetable'],
-      )
-    }
-    groups.push({ label: 'Administration', items: admin })
+if (role === 'super_admin' || role === 'principal' || role === 'hod') {
+  const admin: [string, string][] = [
+    ['/monitoring', 'Monitoring'],
+    ['/users', 'Users'],
+  ]
+
+  if (role === 'super_admin') {
+    admin.push(
+      ['/terms', 'Classes & students'],
+      ['/promotion', 'Promotion'],
+      ['/timetable/edit', 'Edit timetable'],
+      ['/reports', 'Reports'],
+    )
   }
+
+  groups.push({ label: 'Administration', items: admin })
+}
+
+if (role === 'teacher' || role === 'hod' || role === 'principal') {
+  main.push(['/mentees', 'Mentees'])
+}
 
   return groups
 }

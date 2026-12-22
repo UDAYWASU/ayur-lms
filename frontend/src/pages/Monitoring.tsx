@@ -164,7 +164,7 @@ export default function Monitoring() {
                 onChange={e => setShortOnly(e.target.checked)}
                 className="rounded border-line-strong accent-accent"
               />
-              Below 75% only
+              Below minimum only
             </label>
           </div>
         </div>
@@ -182,7 +182,7 @@ export default function Monitoring() {
                   <th className="sticky top-0 px-3 py-2.5">Name</th>
                   <th className="sticky top-0 px-3 py-2.5">Subject</th>
                   <th className="sticky top-0 px-3 py-2.5">Type</th>
-                  <th className="sticky top-0 px-3 py-2.5">Hours</th>
+                  <th className="sticky top-0 px-3 py-2.5">Classes</th>
                   <th className="sticky top-0 px-3 py-2.5">%</th>
                 </tr>
               </thead>

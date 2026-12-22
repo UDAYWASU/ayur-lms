@@ -19,6 +19,10 @@ import Subject from './pages/Subject'
 import TestManage from './pages/TestManage'
 import TakeTest from './pages/TakeTest'
 import Promotion from './pages/Promotion'
+import Reports from './pages/Reports'
+import Mentees from './pages/Mentees'
+import MenteeDetail from './pages/MenteeDetail'
+
 
 class RouteErrorBoundary extends Component<
   { children: ReactNode },
@@ -73,11 +77,14 @@ export default function App() {
             <Route path="promotion" element={<Promotion />} />
             <Route path="terms" element={<Terms />} />
             <Route path="timetable/edit" element={<TimetableEditor />} />
+            <Route path="reports" element={<Reports />} />
           </Route>
           <Route path="*" element={<Navigate to="/" replace />} />
           <Route element={<Guard roles={['super_admin', 'principal', 'hod', 'teacher']} />}>
             <Route path="sessions" element={<Sessions />} />
             <Route path="sessions/:id" element={<Mark />} />
+            <Route path="mentees" element={<Mentees />} />
+            <Route path="mentees/:id" element={<MenteeDetail />} />
           </Route>
           <Route element={<Guard roles={['super_admin', 'principal', 'hod']} />}>
             <Route path="monitoring" element={<Monitoring />} />

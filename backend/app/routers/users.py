@@ -11,7 +11,7 @@ from ..security import hasher, require
 router = APIRouter(tags=["users"])
 
 CAN_CREATE = {
-    Role.super_admin: {Role.principal, Role.student},
+    Role.super_admin: {Role.principal, Role.hod, Role.teacher, Role.student},
     Role.principal: {Role.hod},
     Role.hod: {Role.teacher},
 }

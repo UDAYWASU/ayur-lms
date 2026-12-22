@@ -29,8 +29,8 @@ const CREATES: Record<string, Role> = { super_admin: 'principal', principal: 'ho
 export function downloadCsv(name: string, rows: Record<string, string>[]) {
   const keys = Object.keys(rows[0] ?? {})
   if (!keys.length) return
-  const esc = (v: string) => `"${String(v ?? '').replace(/"/g, '""')}"`
-  const csv = [keys.join(','), ...rows.map(r => keys.map(k => esc(r[k])).join(','))].join('\n')
+  const q = (v: string) => `"${String(v ?? '').replace(/"/g, '""')}"`
+  const csv = [keys.map(q).join(','), ...rows.map(r => keys.map(k => q(r[k])).join(','))].join('\n')
   const a = document.createElement('a')
   a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }))
   a.download = name
@@ -39,8 +39,10 @@ export function downloadCsv(name: string, rows: Record<string, string>[]) {
 
 export default function Users() {
   const { session } = useAuth()
-  const role = session!.role
-  const target = CREATES[role]
+const role = session!.role
+
+const [pick, setPick] = useState<Role>('principal')
+const target = role === 'super_admin' ? pick : CREATES[role]
 
   const [f, setF] = useState({ login_id: '', name: '', department_id: '' })
   const [newDept, setNewDept] = useState('')
@@ -281,14 +283,30 @@ export default function Users() {
               </select>
             </div>
           )}
-          <Button
-            variant="primary"
-            loading={busyAction === 'create'}
-            disabled={!f.login_id.trim() || !f.name.trim()}
-            onClick={create}
-          >
-            Create {target.replace('_', ' ')}
-          </Button>
+{role === 'super_admin' && (
+  <div className="space-y-1.5">
+    <label className="block text-sm font-medium text-ink">
+      Create account type
+    </label>
+    <select
+      className={selectCls}
+      value={pick}
+      onChange={e => setPick(e.target.value as Role)}
+    >
+      <option value="principal">Principal</option>
+      <option value="hod">HOD</option>
+      <option value="teacher">Teacher</option>
+    </select>
+  </div>
+)}
+<Button
+  variant="primary"
+  loading={busyAction === 'create'}
+  disabled={!f.login_id.trim() || !f.name.trim()}
+  onClick={create}
+>
+  Create {target.replace('_', ' ')}
+</Button>
         </div>
       </Card>
 

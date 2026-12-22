@@ -8,9 +8,10 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from ..db import get_db
 from ..models import (Attendance, ClassSession, ClassTerm, EnrollStatus, Enrollment, Group,
-                      Offering, Role, SessionStatus as St, Slot, Subject, User)
+                      Offering, Role, SessionStatus as St, Slot, Subject, User,AttStatus, Kind)
 from ..security import require
 from .timetable import slots_of, version_on
+from ..stats import overall, report
 
 router = APIRouter(tags=["attendance"])
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -101,15 +102,21 @@ def detail(session_id: int, u: User = Depends(staff), db: Session = Depends(get_
     s = get_session(db, session_id)
     if not visible(db, u, s):
         raise HTTPException(403, "Not allowed")
-    marks = dict(db.execute(select(Attendance.enrollment_id, Attendance.present)
-                            .where(Attendance.session_id == s.id)).all())
+    marks = {r.enrollment_id: r for r in db.scalars(select(Attendance).where(Attendance.session_id == s.id))}
     return {**brief(db, s), "students": [
-        {"enrollment_id": e.id, "roll_no": e.roll_no, "name": x.name, "present": marks.get(e.id)}
+        {"enrollment_id": e.id, "roll_no": e.roll_no, "name": x.name,
+         "status": marks[e.id].status if e.id in marks else None,
+         "reason": marks[e.id].reason if e.id in marks else None}
         for e, x in roster(db, s)]}
+
+class Item(BaseModel):
+    status: AttStatus
+    reason: str | None = None
 
 class Mark(BaseModel):
     topic: str = Field(min_length=3, max_length=500)
-    records: dict[int, bool]  # enrollment_id -> present
+    kind: Kind | None = None            # lecture type actually conducted
+    records: dict[int, Item]            # enrollment_id -> status
 
 @router.put("/sessions/{session_id}/attendance")
 def mark(session_id: int, body: Mark, u: User = Depends(marker), db: Session = Depends(get_db)):
@@ -127,14 +134,20 @@ def mark(session_id: int, body: Mark, u: User = Depends(marker), db: Session = D
             raise HTTPException(403, "The 24 hour window is over")
     if set(body.records) != {e.id for e, _ in roster(db, s)}:
         raise HTTPException(400, "Send every student of this class exactly once")
+    if any(v.status == AttStatus.excused and len((v.reason or "").strip()) < 3 for v in body.records.values()):
+        raise HTTPException(400, "Excused students need a written reason")
     if u.role != Role.super_admin:
         s.taken_by = u.id
     regular = [t.id for t in teachers_of(db, s)]
     s.status = St.substituted if s.taken_by and s.taken_by not in regular else St.conducted
     s.topic = body.topic.strip()
+    if body.kind:
+        s.kind = body.kind
     s.marked_at = s.marked_at or now()
     db.execute(delete(Attendance).where(Attendance.session_id == s.id))
-    db.add_all(Attendance(session_id=s.id, enrollment_id=k, present=v) for k, v in body.records.items())
+    db.add_all(Attendance(session_id=s.id, enrollment_id=k, status=v.status,
+                          reason=v.reason.strip() if v.status == AttStatus.excused else None)
+               for k, v in body.records.items())
     db.commit()
     return {"status": s.status}
 
@@ -180,29 +193,29 @@ def monitoring(start: date, end: date, u: User = Depends(monitor), db: Session =
     rows = sessions_between(db, u, start, end)
     return {"summary": Counter(s.status.value for s in rows), "sessions": [brief(db, s) for s in rows]}
 
-def report(db, term_id, student_id=None):
-    q = (select(User.id, User.name, Enrollment.roll_no, Subject.code, ClassSession.kind,
-                ClassSession.start_time, ClassSession.end_time, Attendance.present)
-         .select_from(Attendance)
-         .join(ClassSession, ClassSession.id == Attendance.session_id)
-         .join(Enrollment, Enrollment.id == Attendance.enrollment_id)
-         .join(User, User.id == Enrollment.student_id)
-         .join(Offering, Offering.id == ClassSession.offering_id)
-         .join(Subject, Subject.id == Offering.subject_id)
-         .where(Enrollment.term_id == term_id,
-                ClassSession.status.in_([St.conducted, St.substituted])))
-    if student_id:
-        q = q.where(User.id == student_id)
-    totals = {}
-    for uid, name, roll, code, kind, a, b, present in db.execute(q):
-        hours = ((b.hour * 60 + b.minute) - (a.hour * 60 + a.minute)) / 60
-        r = totals.setdefault((uid, code, kind), {"name": name, "roll_no": roll, "subject": code,
-                                                  "kind": kind, "attended": 0, "total": 0})
-        r["total"] += hours
-        r["attended"] += hours if present else 0
-    return [{**r, "percent": round(100 * r["attended"] / r["total"], 1),
-             "short": r["attended"] < 0.75 * r["total"]}
-            for r in sorted(totals.values(), key=lambda r: (r["roll_no"], r["subject"], r["kind"]))]
+# def report(db, term_id, student_id=None):
+#     q = (select(User.id, User.name, Enrollment.roll_no, Subject.code, ClassSession.kind,
+#                 ClassSession.start_time, ClassSession.end_time, Attendance.present)
+#          .select_from(Attendance)
+#          .join(ClassSession, ClassSession.id == Attendance.session_id)
+#          .join(Enrollment, Enrollment.id == Attendance.enrollment_id)
+#          .join(User, User.id == Enrollment.student_id)
+#          .join(Offering, Offering.id == ClassSession.offering_id)
+#          .join(Subject, Subject.id == Offering.subject_id)
+#          .where(Enrollment.term_id == term_id,
+#                 ClassSession.status.in_([St.conducted, St.substituted])))
+#     if student_id:
+#         q = q.where(User.id == student_id)
+#     totals = {}
+#     for uid, name, roll, code, kind, a, b, present in db.execute(q):
+#         hours = ((b.hour * 60 + b.minute) - (a.hour * 60 + a.minute)) / 60
+#         r = totals.setdefault((uid, code, kind), {"name": name, "roll_no": roll, "subject": code,
+#                                                   "kind": kind, "attended": 0, "total": 0})
+#         r["total"] += hours
+#         r["attended"] += hours if present else 0
+#     return [{**r, "percent": round(100 * r["attended"] / r["total"], 1),
+#              "short": r["attended"] < 0.75 * r["total"]}
+#             for r in sorted(totals.values(), key=lambda r: (r["roll_no"], r["subject"], r["kind"]))]
 
 @router.get("/terms/{term_id}/attendance-report")
 def term_report(term_id: int, db: Session = Depends(get_db), _=Depends(staff)):
@@ -210,5 +223,8 @@ def term_report(term_id: int, db: Session = Depends(get_db), _=Depends(staff)):
 
 @router.get("/me/attendance")
 def my_attendance(u: User = Depends(student), db: Session = Depends(get_db)):
-    q = select(Enrollment.term_id).where(Enrollment.student_id == u.id)
-    return [{"term_id": t, "subjects": report(db, t, u.id)} for t in db.scalars(q).all()]
+    out = []
+    for t in db.scalars(select(Enrollment.term_id).where(Enrollment.student_id == u.id)).all():
+        subs = report(db, t, u.id)
+        out.append({"term_id": t, "subjects": subs, "overall": overall(subs)})
+    return out
