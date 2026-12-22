@@ -19,6 +19,8 @@ class VersionStatus(str, enum.Enum):
     draft="draft"; published="published"
 class SessionStatus(str, enum.Enum):
     scheduled="scheduled"; conducted="conducted"; missed="missed"; substituted="substituted"; cancelled="cancelled"
+class AttStatus(str, enum.Enum):
+    present="present"; absent="absent"; excused="excused"
 
 class Department(Base):
     __tablename__ = "departments"
@@ -34,6 +36,7 @@ class User(Base):
     role: Mapped[Role] = mapped_column(E(Role))
     department_id: Mapped[int | None] = FK("departments")
     created_by: Mapped[int | None] = FK("users")
+    mentor_id: Mapped[int | None] = FK("users")
     is_active: Mapped[bool] = mapped_column(default=True)
     must_change_password: Mapped[bool] = mapped_column(default=True)
 
@@ -119,7 +122,8 @@ class Attendance(Base):
     __tablename__ = "attendance"
     session_id: Mapped[int] = FK("class_sessions", primary_key=True)
     enrollment_id: Mapped[int] = FK("enrollments", primary_key=True)
-    present: Mapped[bool]
+    status: Mapped[AttStatus] = mapped_column(E(AttStatus))
+    reason: Mapped[str | None]
 
 
 class Material(Base):
