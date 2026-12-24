@@ -1,110 +1,360 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { api } from '../api'
 import { useAuth } from '../auth'
+import {
+  Badge,
+  Button,
+  Card,
+  ColdStartNotice,
+  EmptyState,
+  ErrorState,
+  Input,
+  PageHeader,
+  Skeleton,
+} from '../components/ui'
 
-const cls = 'rounded border p-2 text-sm'
-const tone: Record<string, string> = {
-  pending: 'bg-amber-100 text-amber-800', approved: 'bg-emerald-100 text-emerald-800',
-  rejected: 'bg-red-100 text-red-800', cancelled: 'bg-gray-100 text-gray-600' }
-const Tag = ({ s }: { s: string }) => <span className={`rounded px-2 py-0.5 text-xs capitalize ${tone[s]}`}>{s}</span>
+const selectCls = 'min-h-9 rounded-md border border-line-strong bg-surface px-2.5 text-xs text-ink'
+const badgeTone: Record<string, 'warning' | 'success' | 'danger' | 'neutral'> = {
+  pending: 'warning',
+  approved: 'success',
+  rejected: 'danger',
+  cancelled: 'neutral',
+}
 const today = () => new Date().toLocaleDateString('en-CA')
-const range = (r: any) => (r.from_date === r.to_date ? r.from_date : `${r.from_date} → ${r.to_date}`) + ` (${r.days}d)`
+const range = (r: any) =>
+  `${r.from_date === r.to_date ? r.from_date : `${r.from_date} → ${r.to_date}`} (${r.days}d)`
 
 export default function Leaves() {
   const { session } = useAuth()
   const role = session!.role
   const applies = ['student', 'teacher', 'hod'].includes(role)
   const reviews = role !== 'student'
+
   const [mine, setMine] = useState<any[] | null>(null)
   const [inbox, setInbox] = useState<any[] | null>(null)
   const [f, setF] = useState({ from_date: today(), to_date: today(), reason: '' })
   const [filter, setFilter] = useState('pending')
   const [notes, setNotes] = useState<Record<number, string>>({})
   const [busy, setBusy] = useState(false)
+  const [slow, setSlow] = useState(false)
   const [err, setErr] = useState('')
   const [msg, setMsg] = useState('')
 
-  const loadMine = () => applies ? api('/leaves/mine').then(setMine).catch(e => { setErr(e.message); setMine([]) }) : undefined
-  const loadInbox = () => reviews
-    ? api(`/leaves/inbox${filter === 'all' ? '' : `?status=${filter}`}`).then(setInbox).catch(e => { setErr(e.message); setInbox([]) })
-    : undefined
-  useEffect(() => { loadMine() }, [])
-  useEffect(() => { setInbox(null); loadInbox() }, [filter])
+  const loadMine = () =>
+    applies
+      ? api('/leaves/mine')
+          .then(setMine)
+          .catch(e => {
+            setErr(e.message)
+            setMine([])
+          })
+      : undefined
+
+  const loadInbox = () =>
+    reviews
+      ? api(`/leaves/inbox${filter === 'all' ? '' : `?status=${filter}`}`)
+          .then(setInbox)
+          .catch(e => {
+            setErr(e.message)
+            setInbox([])
+          })
+      : undefined
+
+  useEffect(() => {
+    const t = window.setTimeout(() => setSlow(true), 4000)
+    Promise.resolve(loadMine()).finally(() => window.clearTimeout(t))
+  }, [])
+
+  useEffect(() => {
+    setInbox(null)
+    void loadInbox()
+  }, [filter])
 
   const run = async (fn: () => Promise<any>, ok: string) => {
-    setErr(''); setMsg(''); setBusy(true)
-    try { await fn(); setMsg(ok); await Promise.all([loadMine(), loadInbox()]) } catch (e: any) { setErr(e.message) }
-    setBusy(false)
+    setErr('')
+    setMsg('')
+    setBusy(true)
+    try {
+      await fn()
+      setMsg(ok)
+      await Promise.all([loadMine(), loadInbox()])
+    } catch (e: any) {
+      setErr(e.message)
+    } finally {
+      setBusy(false)
+    }
   }
 
+  const inboxCounts = useMemo(() => {
+    const list = inbox ?? []
+    return {
+      total: list.length,
+      actionable: list.filter(r => r.can_decide).length,
+    }
+  }, [inbox])
+
   return (
-    <div className="space-y-4">
-      <h1 className="text-xl font-bold">Leave</h1>
-      {msg && <p className="text-sm text-emerald-700">{msg}</p>}
-      {err && <p className="text-sm text-red-600">{err}</p>}
+    <div className="space-y-5">
+      <PageHeader
+        title="Leave"
+        description="Submit leave requests, track approvals, and review pending applications."
+      />
+
+      {slow && (mine === null || inbox === null) && <ColdStartNotice />}
+      {msg && (
+        <div
+          role="status"
+          className="rounded-md border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-sm text-emerald-800"
+        >
+          {msg}
+        </div>
+      )}
+      {err && <ErrorState message={err} />}
 
       {applies && (
-        <section className="space-y-2">
-          <div className="flex flex-wrap items-end gap-2 rounded bg-white p-3 shadow">
-            <label className="text-xs">From<input type="date" className={`${cls} block`} value={f.from_date} onChange={e => setF({ ...f, from_date: e.target.value })} /></label>
-            <label className="text-xs">To<input type="date" className={`${cls} block`} value={f.to_date} min={f.from_date} onChange={e => setF({ ...f, to_date: e.target.value })} /></label>
-            <input className={`${cls} min-w-60 flex-1`} placeholder="Reason" value={f.reason} onChange={e => setF({ ...f, reason: e.target.value })} />
-            <button disabled={busy || f.reason.trim().length < 3} className="rounded bg-emerald-700 px-4 py-2 text-sm text-white disabled:opacity-40"
-              onClick={() => run(async () => { await api('/leaves', { body: f }); setF({ ...f, reason: '' }) }, 'Leave request sent')}>Apply</button>
-            <span className="w-full text-xs text-gray-500">
-              {role === 'student' ? 'Goes to your mentor and the principal. Either can approve.' : 'Goes to the principal.'}</span>
-          </div>
-          <div className="overflow-x-auto rounded bg-white shadow">
-            <table className="w-full text-sm">
-              <thead className="bg-gray-50 text-left"><tr><th className="p-2">Dates</th><th>Reason</th><th>Status</th><th>Decision</th><th></th></tr></thead>
-              <tbody>
-                {mine === null && <tr><td className="p-3 text-gray-500" colSpan={5}>Loading…</td></tr>}
-                {mine?.map(r => (
-                  <tr key={r.id} className="border-t">
-                    <td className="p-2">{range(r)}</td><td>{r.reason}</td><td><Tag s={r.status} /></td>
-                    <td>{r.decided_by ? `${r.decided_by}${r.note ? `: ${r.note}` : ''}` : '—'}</td>
-                    <td>{r.status === 'pending' && <button className="underline" onClick={() => run(() => api(`/leaves/${r.id}/cancel`, { method: 'POST' }), 'Cancelled')}>Cancel</button>}</td>
-                  </tr>))}
-                {mine?.length === 0 && <tr><td className="p-3 text-gray-500" colSpan={5}>No leave requests yet.</td></tr>}
-              </tbody>
-            </table>
-          </div>
+        <section className="space-y-3">
+          <Card className="space-y-3 p-4">
+            <div className="flex flex-wrap items-end gap-3">
+              <Input
+                label="From"
+                type="date"
+                value={f.from_date}
+                onChange={e =>
+                  setF(p => ({
+                    ...p,
+                    from_date: e.target.value,
+                    to_date: p.to_date < e.target.value ? e.target.value : p.to_date,
+                  }))
+                }
+                className="w-40"
+              />
+              <Input
+                label="To"
+                type="date"
+                min={f.from_date}
+                value={f.to_date}
+                onChange={e => setF({ ...f, to_date: e.target.value })}
+                className="w-40"
+              />
+              <Input
+                label="Reason"
+                placeholder="Brief reason (min 3 characters)"
+                value={f.reason}
+                onChange={e => setF({ ...f, reason: e.target.value })}
+                className="min-w-60 flex-1"
+              />
+              <Button
+                variant="primary"
+                loading={busy}
+                disabled={f.reason.trim().length < 3}
+                onClick={() =>
+                  run(async () => {
+                    await api('/leaves', { body: f })
+                    setF(p => ({ ...p, reason: '' }))
+                  }, 'Leave request sent')
+                }
+              >
+                Apply
+              </Button>
+            </div>
+            <p className="text-xs text-ink-subtle">
+              {role === 'student'
+                ? 'Routing: goes to your mentor and the principal. Either can approve.'
+                : 'Routing: goes to the principal.'}
+            </p>
+          </Card>
+
+          <Card className="overflow-hidden">
+            <div className="border-b border-line bg-surface-subtle/60 px-4 py-2.5 text-xs font-medium text-ink">
+              My requests
+            </div>
+            <div className="overflow-x-auto">
+              <table className="min-w-full border-collapse text-sm">
+                <thead className="bg-surface-subtle">
+                  <tr className="border-b border-line text-left text-xs font-medium text-ink-muted">
+                    <th className="px-4 py-2">Dates</th>
+                    <th className="px-4 py-2">Reason</th>
+                    <th className="px-4 py-2">Status</th>
+                    <th className="px-4 py-2">Decision</th>
+                    <th className="px-4 py-2 text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-line">
+                  {mine === null &&
+                    Array.from({ length: 3 }).map((_, i) => (
+                      <tr key={i}>
+                        <td colSpan={5} className="p-3">
+                          <Skeleton className="h-4 w-full" />
+                        </td>
+                      </tr>
+                    ))}
+                  {mine?.map(r => (
+                    <tr key={r.id} className="hover:bg-surface-subtle/60">
+                      <td className="whitespace-nowrap px-4 py-2.5 tabular-nums">{range(r)}</td>
+                      <td className="px-4 py-2.5 text-ink">{r.reason}</td>
+                      <td className="px-4 py-2.5">
+                        <Badge tone={badgeTone[r.status] ?? 'neutral'}>{r.status}</Badge>
+                      </td>
+                      <td className="px-4 py-2.5 text-xs text-ink-muted">
+                        {r.decided_by ? `${r.decided_by}${r.note ? `: ${r.note}` : ''}` : '—'}
+                      </td>
+                      <td className="px-4 py-2.5 text-right">
+                        {r.status === 'pending' && (
+                          <Button
+                            className="min-h-7 px-2.5 text-xs"
+                            disabled={busy}
+                            onClick={() =>
+                              run(
+                                () => api(`/leaves/${r.id}/cancel`, { method: 'POST' }),
+                                'Cancelled',
+                              )
+                            }
+                          >
+                            Cancel
+                          </Button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                  {mine?.length === 0 && (
+                    <tr>
+                      <td colSpan={5}>
+                        <EmptyState title="No leave requests yet" />
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </Card>
         </section>
       )}
 
       {reviews && (
-        <section className="space-y-2">
-          <div className="flex items-center gap-3">
-            <h2 className="text-lg font-bold">Requests to review</h2>
-            <select className={cls} value={filter} onChange={e => setFilter(e.target.value)}>
-              <option value="pending">Pending</option><option value="approved">Approved</option>
-              <option value="rejected">Rejected</option><option value="all">All</option></select>
+        <section className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <h2 className="text-base font-semibold text-ink">Requests to review</h2>
+              {inbox && (
+                <span className="text-xs tabular-nums text-ink-muted">
+                  {inboxCounts.total} shown
+                  {inboxCounts.actionable > 0 ? ` · ${inboxCounts.actionable} actionable` : ''}
+                </span>
+              )}
+            </div>
+            <select
+              aria-label="Filter leave requests"
+              className={selectCls}
+              value={filter}
+              onChange={e => setFilter(e.target.value)}
+            >
+              <option value="pending">Pending</option>
+              <option value="approved">Approved</option>
+              <option value="rejected">Rejected</option>
+              <option value="all">All</option>
+            </select>
           </div>
-          <div className="overflow-x-auto rounded bg-white shadow">
-            <table className="w-full text-sm">
-              <thead className="bg-gray-50 text-left"><tr><th className="p-2">Applicant</th><th>Dates</th><th>Reason</th><th>Status</th><th></th></tr></thead>
-              <tbody>
-                {inbox === null && <tr><td className="p-3 text-gray-500" colSpan={5}>Loading…</td></tr>}
-                {inbox?.map(r => (
-                  <tr key={r.id} className="border-t">
-                    <td className="p-2">{r.applicant} <span className="text-xs text-gray-500">{r.role}</span></td>
-                    <td>{range(r)}</td><td>{r.reason}</td>
-                    <td><Tag s={r.status} />{r.decided_by && <span className="ml-1 text-xs text-gray-500">{r.decided_by}</span>}</td>
-                    <td className="space-x-1 p-2">
-                      {r.can_decide && <>
-                        <input className="w-32 rounded border p-1 text-xs" placeholder="Note (optional)" value={notes[r.id] ?? ''}
-                          onChange={e => setNotes({ ...notes, [r.id]: e.target.value })} />
-                        <button disabled={busy} className="rounded bg-emerald-700 px-2 py-1 text-xs text-white"
-                          onClick={() => run(() => api(`/leaves/${r.id}/decide`, { body: { approve: true, note: notes[r.id] || null } }), 'Approved')}>Approve</button>
-                        <button disabled={busy} className="rounded bg-red-600 px-2 py-1 text-xs text-white"
-                          onClick={() => run(() => api(`/leaves/${r.id}/decide`, { body: { approve: false, note: notes[r.id] || null } }), 'Rejected')}>Reject</button></>}
-                    </td>
-                  </tr>))}
-                {inbox?.length === 0 && <tr><td className="p-3 text-gray-500" colSpan={5}>Nothing here.</td></tr>}
-              </tbody>
-            </table>
-          </div>
-          {role === 'super_admin' && <p className="text-xs text-gray-500">You can view all requests. Decisions are made by mentors and the principal.</p>}
+
+          <Card className="overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="min-w-full border-collapse text-sm">
+                <thead className="bg-surface-subtle">
+                  <tr className="border-b border-line text-left text-xs font-medium text-ink-muted">
+                    <th className="px-4 py-2">Applicant</th>
+                    <th className="px-4 py-2">Dates</th>
+                    <th className="px-4 py-2">Reason</th>
+                    <th className="px-4 py-2">Status</th>
+                    <th className="px-4 py-2 text-right">Decision</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-line">
+                  {inbox === null &&
+                    Array.from({ length: 3 }).map((_, i) => (
+                      <tr key={i}>
+                        <td colSpan={5} className="p-3">
+                          <Skeleton className="h-4 w-full" />
+                        </td>
+                      </tr>
+                    ))}
+                  {inbox?.map(r => (
+                    <tr key={r.id} className="hover:bg-surface-subtle/60">
+                      <td className="px-4 py-2.5">
+                        <div className="font-medium text-ink">{r.applicant}</div>
+                        <div className="text-xs capitalize text-ink-subtle">{r.role}</div>
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-2.5 tabular-nums">{range(r)}</td>
+                      <td className="px-4 py-2.5 text-ink">{r.reason}</td>
+                      <td className="px-4 py-2.5">
+                        <Badge tone={badgeTone[r.status] ?? 'neutral'}>{r.status}</Badge>
+                        {r.decided_by && (
+                          <div className="mt-0.5 text-[11px] text-ink-subtle">{r.decided_by}</div>
+                        )}
+                      </td>
+                      <td className="px-4 py-2.5 text-right">
+                        {r.can_decide ? (
+                          <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
+                            <input
+                              className="h-8 w-36 rounded-md border border-line-strong bg-surface px-2 text-xs text-ink"
+                              placeholder="Note (optional)"
+                              value={notes[r.id] ?? ''}
+                              onChange={e => setNotes({ ...notes, [r.id]: e.target.value })}
+                            />
+                            <Button
+                              variant="primary"
+                              disabled={busy}
+                              className="min-h-8 px-2.5 text-xs"
+                              onClick={() =>
+                                run(
+                                  () =>
+                                    api(`/leaves/${r.id}/decide`, {
+                                      body: { approve: true, note: notes[r.id] || null },
+                                    }),
+                                  'Approved',
+                                )
+                              }
+                            >
+                              Approve
+                            </Button>
+                            <Button
+                              variant="danger"
+                              disabled={busy}
+                              className="min-h-8 px-2.5 text-xs"
+                              onClick={() =>
+                                run(
+                                  () =>
+                                    api(`/leaves/${r.id}/decide`, {
+                                      body: { approve: false, note: notes[r.id] || null },
+                                    }),
+                                  'Rejected',
+                                )
+                              }
+                            >
+                              Reject
+                            </Button>
+                          </div>
+                        ) : (
+                          <span className="text-xs text-ink-subtle">—</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                  {inbox?.length === 0 && (
+                    <tr>
+                      <td colSpan={5}>
+                        <EmptyState title="No requests in this view" />
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </Card>
+
+          {role === 'super_admin' && (
+            <p className="text-xs text-ink-subtle">
+              Read-only view for super admin. Decisions are made by mentors and the principal.
+            </p>
+          )}
         </section>
       )}
     </div>

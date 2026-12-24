@@ -14,11 +14,29 @@ import {
   Skeleton,
 } from '../components/ui'
 
-type Stu = { enrollment_id: number; student_id: number; login_id: string; name: string; roll_no: string; group: string; status: string }
+type Stu = {
+  enrollment_id: number
+  student_id: number
+  login_id: string
+  name: string
+  roll_no: string
+  group: string
+  status: string
+}
 type Sub = { id: number; code: string; phase: number }
 const selectCls = 'min-h-10 rounded-md border border-line-strong bg-surface px-2.5 text-sm text-ink'
 
-function Detained({ s, terms, phase, onDone }: { s: Stu; terms: Term[]; phase: number; onDone: () => void }) {
+function Detained({
+  s,
+  terms,
+  phase,
+  onDone,
+}: {
+  s: Stu
+  terms: Term[]
+  phase: number
+  onDone: () => void
+}) {
   const [hist, setHist] = useState<any>(null)
   const [tgt, setTgt] = useState('')
   const [roll, setRoll] = useState('')
@@ -33,7 +51,7 @@ function Detained({ s, terms, phase, onDone }: { s: Stu; terms: Term[]; phase: n
       await fn()
       setMsg(ok)
       onDone()
-      loadHist()
+      void loadHist()
     } catch (e: any) {
       setMsg(e.message)
     } finally {
@@ -45,13 +63,19 @@ function Detained({ s, terms, phase, onDone }: { s: Stu; terms: Term[]; phase: n
   return (
     <div className="space-y-1.5 border-t border-line py-3 text-sm">
       <div className="flex flex-wrap items-center gap-2">
-        <b className="text-ink">{s.roll_no} · {s.name}</b>
-        <Button onClick={loadHist} className="min-h-8 px-2.5 text-xs">Backlogs</Button>
+        <b className="text-ink">
+          {s.roll_no} · {s.name}
+        </b>
+        <Button onClick={() => void loadHist()} className="min-h-8 px-2.5 text-xs">
+          Backlogs
+        </Button>
         {phase === 3 && (
           <Button
             loading={busy}
             className="min-h-8 px-2.5 text-xs"
-            onClick={() => run(() => api(`/enrollments/${s.enrollment_id}/mark-passed`, { method: 'POST' }), 'Marked passed')}
+            onClick={() =>
+              run(() => api(`/enrollments/${s.enrollment_id}/mark-passed`, { method: 'POST' }), 'Marked passed')
+            }
           >
             Mark passed
           </Button>
@@ -59,10 +83,17 @@ function Detained({ s, terms, phase, onDone }: { s: Stu; terms: Term[]; phase: n
         <select className={selectCls} value={tgt} onChange={e => setTgt(e.target.value)}>
           <option value="">Place into…</option>
           {options.map(t => (
-            <option key={t.id} value={t.id}>{termLabel(t)}</option>
+            <option key={t.id} value={t.id}>
+              {termLabel(t)}
+            </option>
           ))}
         </select>
-        <Input placeholder="Roll no." value={roll} onChange={e => setRoll(e.target.value)} className="w-28" />
+        <Input
+          placeholder="Roll no."
+          value={roll}
+          onChange={e => setRoll(e.target.value)}
+          className="w-28"
+        />
         <select className={selectCls} value={grp} onChange={e => setGrp(e.target.value)}>
           <option>A</option>
           <option>B</option>
@@ -73,7 +104,13 @@ function Detained({ s, terms, phase, onDone }: { s: Stu; terms: Term[]; phase: n
           loading={busy}
           disabled={!tgt || !roll}
           onClick={() =>
-            run(() => api(`/terms/${tgt}/place`, { body: { login_id: s.login_id, roll_no: roll, group: grp } }), 'Placed')
+            run(
+              () =>
+                api(`/terms/${tgt}/place`, {
+                  body: { login_id: s.login_id, roll_no: roll, group: grp },
+                }),
+              'Placed',
+            )
           }
         >
           Place
@@ -82,11 +119,15 @@ function Detained({ s, terms, phase, onDone }: { s: Stu; terms: Term[]; phase: n
       </div>
       {hist?.backlogs.map((b: any) => (
         <div key={b.id} className="ml-4 flex items-center gap-2 text-xs text-ink-muted">
-          <span>{b.subject}: {b.cleared ? 'cleared' : 'pending'}</span>
+          <span>
+            {b.subject}: {b.cleared ? 'cleared' : 'pending'}
+          </span>
           {!b.cleared && (
             <Button
               className="min-h-7 px-2 text-xs"
-              onClick={() => run(() => api(`/backlogs/${b.id}/clear`, { method: 'POST' }), 'Backlog cleared')}
+              onClick={() =>
+                run(() => api(`/backlogs/${b.id}/clear`, { method: 'POST' }), 'Backlog cleared')
+              }
             >
               Mark cleared
             </Button>
@@ -105,6 +146,7 @@ export default function Promotion() {
 
   const [srcId, setSrcId] = useState<number>()
   const [tgtId, setTgtId] = useState<number | ''>('')
+  const [query, setQuery] = useState('')
   const [fails, setFails] = useState<Record<number, number[]>>({})
   const [rolls, setRolls] = useState<Record<number, string>>({})
   const [groups, setGroups] = useState<Record<number, string>>({})
@@ -112,7 +154,7 @@ export default function Promotion() {
   const [start, setStart] = useState('1')
   const [close, setClose] = useState(true)
   const [summary, setSummary] = useState<any>(null)
-  const [busyMode, setBusyMode] = useState<'dry' | 'save' | null>(null)
+  const [busyMode, setBusyMode] = useState<'dry' | 'save' | 'prov' | null>(null)
   const [err, setErr] = useState('')
   const [msg, setMsg] = useState('')
 
@@ -120,16 +162,23 @@ export default function Promotion() {
     if (terms.length && srcId === undefined) setSrcId(terms[0].id)
   }, [terms, srcId])
 
-  const studentsFetch = useFetch<Stu[]>(
-    () => api(`/terms/${srcId}/students`),
-    [srcId],
-    { enabled: srcId !== undefined },
-  )
+  const studentsFetch = useFetch<Stu[]>(() => api(`/terms/${srcId}/students`), [srcId], {
+    enabled: srcId !== undefined,
+  })
   const students = studentsFetch.data ?? []
 
   const src = terms.find(t => t.id === srcId)
   const targets = terms.filter(t => src && t.batch_no === src.batch_no && t.phase === src.phase + 1)
-  const active = useMemo(() => students.filter(s => ['active', 'awaiting_result'].includes(s.status)), [students])
+  const active = useMemo(
+    () => students.filter(s => ['active', 'awaiting_result'].includes(s.status)),
+    [students],
+  )
+  const visibleActive = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    if (!q) return active
+    return active.filter(s => s.name.toLowerCase().includes(q) || s.roll_no.toLowerCase().includes(q))
+  }, [active, query])
+
   const detained = students.filter(s => s.status === 'detained')
   const phaseSubs = subjects.filter(s => src && s.phase === src.phase)
 
@@ -148,17 +197,22 @@ export default function Promotion() {
 
   useEffect(() => {
     if (!tgtId) return
-    api(`/terms/${tgtId}/students`).then((r: Stu[]) => {
-      const prov = new Map(r.filter(x => x.status === 'provisional').map(x => [x.student_id, x.roll_no]))
-      if (!prov.size) return
-      setRolls(p => {
-        const n = { ...p }
-        students.forEach(s => { const v = prov.get(s.student_id); if (v && !n[s.enrollment_id]) n[s.enrollment_id] = v })
-        return n
+    api(`/terms/${tgtId}/students`)
+      .then((r: Stu[]) => {
+        const prov = new Map(r.filter(x => x.status === 'provisional').map(x => [x.student_id, x.roll_no]))
+        if (!prov.size) return
+        setRolls(p => {
+          const n = { ...p }
+          students.forEach(s => {
+            const v = prov.get(s.student_id)
+            if (v && !n[s.enrollment_id]) n[s.enrollment_id] = v
+          })
+          return n
+        })
       })
-    }).catch(() => {})
+      .catch(() => {})
   }, [tgtId, students])
-  
+
   const failsOf = (id: number) => fails[id] ?? []
   const moves = (id: number) => Boolean(src && src.phase < 3 && failsOf(id).length <= 2)
   const toggle = (id: number, sid: number) =>
@@ -176,6 +230,20 @@ export default function Promotion() {
       })
     setRolls(next)
   }
+
+  const outcomeCounts = useMemo(() => {
+    if (!src) return { promoted: 0, backlog: 0, detained: 0 }
+    return active.reduce(
+      (acc, s) => {
+        const n = failsOf(s.enrollment_id).length
+        if (src.phase === 3 ? n > 0 : n > 2) acc.detained += 1
+        else if (n > 0) acc.backlog += 1
+        else acc.promoted += 1
+        return acc
+      },
+      { promoted: 0, backlog: 0, detained: 0 },
+    )
+  }, [active, fails, src])
 
   const submit = async (dry: boolean) => {
     setErr('')
@@ -219,14 +287,25 @@ export default function Promotion() {
   const provisional = async () => {
     if (!tgtId) return setErr('Choose the next professional first')
     if (!confirm(`Move ${pendingNow} students to the next professional provisionally?`)) return
-    setErr(''); setMsg('')
-    const items = students.filter(s => s.status === 'active').map(s => ({
-      enrollment_id: s.enrollment_id, roll_no: rolls[s.enrollment_id]?.trim() || null, group: groups[s.enrollment_id] ?? null }))
+    setErr('')
+    setMsg('')
+    setBusyMode('prov')
+    const items = students
+      .filter(s => s.status === 'active')
+      .map(s => ({
+        enrollment_id: s.enrollment_id,
+        roll_no: rolls[s.enrollment_id]?.trim() || null,
+        group: groups[s.enrollment_id] ?? null,
+      }))
     try {
       const r = await api(`/terms/${srcId}/provisional`, { body: { target_term_id: tgtId, items } })
       setMsg(`${r.moved} students moved provisionally.`)
       studentsFetch.reload()
-    } catch (e: any) { setErr(e.message) }
+    } catch (e: any) {
+      setErr(e.message)
+    } finally {
+      setBusyMode(null)
+    }
   }
 
   return (
@@ -267,10 +346,11 @@ export default function Promotion() {
               </select>
             </>
           )}
-{src && src.phase < 3 && pendingNow > 0 &&
-  <button onClick={provisional} className="rounded border px-3 py-1 text-sm">
-    Promote provisionally (results awaited)
-  </button>}
+          {src && src.phase < 3 && pendingNow > 0 && (
+            <Button loading={busyMode === 'prov'} onClick={() => void provisional()}>
+              Promote provisionally (results awaited)
+            </Button>
+          )}
           <label className="ml-auto inline-flex min-h-10 cursor-pointer items-center gap-2 text-ink-muted">
             <input
               type="checkbox"
@@ -284,7 +364,7 @@ export default function Promotion() {
       </Card>
 
       {studentsFetch.loading && (
-        <Card className="p-5 space-y-2">
+        <Card className="space-y-2 p-5">
           <Skeleton className="h-5 w-48" />
           <Skeleton className="h-12 w-full" />
           <Skeleton className="h-12 w-full" />
@@ -292,23 +372,43 @@ export default function Promotion() {
       )}
 
       {!studentsFetch.loading && active.length > 0 && (
-        <Card className="p-4 space-y-4">
+        <Card className="space-y-4 p-4">
           <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
             <div>
-              <b className="text-ink">Results ({active.length} students)</b>
+              <div className="flex flex-wrap items-center gap-2">
+                <b className="text-ink">Results ({active.length} students)</b>
+                <span className="text-xs tabular-nums text-ink-muted">
+                  · {outcomeCounts.promoted} clear · {outcomeCounts.backlog} backlog ·{' '}
+                  {outcomeCounts.detained} detained
+                </span>
+              </div>
               <p className="text-xs text-ink-subtle">
                 Tick failed subjects. More than 2 failed means detained
                 {src?.phase === 3 ? '; in III Professional any failure means detained' : ''}.
               </p>
             </div>
-            {src && src.phase < 3 && (
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-xs text-ink-muted">Auto roll:</span>
-                <Input placeholder="Prefix e.g. P24" value={prefix} onChange={e => setPrefix(e.target.value)} className="w-28" />
-                <Input value={start} onChange={e => setStart(e.target.value)} className="w-20" />
-                <Button onClick={autoRoll}>Fill</Button>
-              </div>
-            )}
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="search"
+                value={query}
+                onChange={e => setQuery(e.target.value)}
+                placeholder="Search roll or name..."
+                className="h-9 w-44 rounded-md border border-line-strong bg-surface px-2.5 text-xs text-ink"
+              />
+              {src && src.phase < 3 && (
+                <>
+                  <span className="text-xs text-ink-muted">Auto roll:</span>
+                  <Input
+                    placeholder="Prefix e.g. P24"
+                    value={prefix}
+                    onChange={e => setPrefix(e.target.value)}
+                    className="w-28"
+                  />
+                  <Input value={start} onChange={e => setStart(e.target.value)} className="w-20" />
+                  <Button onClick={autoRoll}>Fill</Button>
+                </>
+              )}
+            </div>
           </div>
 
           <div className="overflow-x-auto">
@@ -328,7 +428,7 @@ export default function Promotion() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
-                {active.map(s => {
+                {visibleActive.map(s => {
                   const f = failsOf(s.enrollment_id)
                   const out =
                     src!.phase === 3
@@ -401,10 +501,10 @@ export default function Promotion() {
           </div>
 
           <div className="flex flex-wrap gap-2">
-            <Button loading={busyMode === 'dry'} onClick={() => submit(true)}>
+            <Button loading={busyMode === 'dry'} onClick={() => void submit(true)}>
               Preview (dry run)
             </Button>
-            <Button variant="primary" loading={busyMode === 'save'} onClick={() => submit(false)}>
+            <Button variant="primary" loading={busyMode === 'save'} onClick={() => void submit(false)}>
               Save promotion
             </Button>
           </div>
@@ -421,7 +521,10 @@ export default function Promotion() {
       )}
 
       {msg && (
-        <div role="status" className="rounded-md border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-sm text-emerald-800">
+        <div
+          role="status"
+          className="rounded-md border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-sm text-emerald-800"
+        >
           {msg}
         </div>
       )}
@@ -434,11 +537,18 @@ export default function Promotion() {
         <Card className="p-4">
           <h2 className="text-sm font-semibold text-ink">Detained students from this class</h2>
           <p className="mt-0.5 text-xs text-ink-subtle">
-            Place them into a junior batch&apos;s class when it reaches the right professional. Previous-professional backlogs must be cleared first.
+            Place them into a junior batch&apos;s class when it reaches the right professional.
+            Previous-professional backlogs must be cleared first.
           </p>
           <div className="mt-2">
             {detained.map(s => (
-              <Detained key={s.enrollment_id} s={s} terms={terms} phase={src.phase} onDone={studentsFetch.reload} />
+              <Detained
+                key={s.enrollment_id}
+                s={s}
+                terms={terms}
+                phase={src.phase}
+                onDone={studentsFetch.reload}
+              />
             ))}
           </div>
         </Card>

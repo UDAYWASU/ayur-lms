@@ -1,148 +1,163 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Bar, BarChart, CartesianGrid, Cell, Legend, Line, LineChart, Pie, PieChart,
-  ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Legend,
+  Line,
+  LineChart,
+  ReferenceLine,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts'
 import { api } from '../api'
 import { termLabel, type Term } from '../components/Grid'
 import { today } from './Sessions'
 import { downloadCsv } from './Users'
+import collegeLogo from '../assets/college-logo.png'
+import {
+  Button,
+  Card,
+  EmptyState,
+  ErrorState,
+  PageHeader,
+  Skeleton,
+} from '../components/ui'
 
 type T = Term & { start_date?: string }
 type Col = { h: string; v: (r: any) => string | number; to?: (r: any) => string }
-const C = { green: '#047857', red: '#dc2626', amber: '#f59e0b', blue: '#0284c7' }
-const ago = (n: number) => new Date(Date.now() - n * 864e5).toLocaleDateString('en-CA')
-const kindLabel = (k: string) => (k === 'practical' ? 'Practical + activity' : k === 'theory' ? 'Theory' : k)
-const p = (v: number | null) => (v === null || v === undefined ? '—' : `${v}%`)
 
-async function sectionsPdf(root: HTMLElement, title: string, sub: string, file: string) {
-  const { jsPDF } = await import('jspdf')
-  const html2canvas = (await import('html2canvas-pro')).default
-  const doc = new jsPDF({ unit: 'mm', format: 'a4' })
-  doc.setFontSize(15); doc.text(title, 10, 14)
-  doc.setFontSize(9); doc.setTextColor(100); doc.text(sub, 10, 20)
-  let y = 26
-  for (const el of Array.from(root.querySelectorAll<HTMLElement>('[data-pdf]'))) {
-    const c = await html2canvas(el, { scale: 2, backgroundColor: '#ffffff' })
-    let w = 190, h = (c.height * 190) / c.width
-    if (h > 272) { w = (190 * 272) / h; h = 272 }
-    if (y + h > 287) { doc.addPage(); y = 12 }
-    doc.addImage(c.toDataURL('image/jpeg', 0.92), 'JPEG', 10, y, w, h)
-    y += h + 4
+const C = { green: '#047857', red: '#dc2626', blue: '#0284c7' }
+const ago = (n: number) => new Date(Date.now() - n * 864e5).toLocaleDateString('en-CA')
+const kindLabel = (k: string) =>
+  k === 'practical' ? 'Practical + activity' : k === 'theory' ? 'Theory' : k
+const fmtPct = (v: number | null | undefined) => (v === null || v === undefined ? '—' : `${v}%`)
+const selectCls = 'min-h-9 rounded-md border border-line-strong bg-surface px-2.5 text-xs text-ink'
+
+async function loadLogoDataUrl(): Promise<string | null> {
+  try {
+    const res = await fetch(collegeLogo)
+    const blob = await res.blob()
+    return await new Promise(resolve => {
+      const reader = new FileReader()
+      reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : null)
+      reader.onerror = () => resolve(null)
+      reader.readAsDataURL(blob)
+    })
+  } catch {
+    return null
   }
-  doc.save(file)
 }
 
-async function tablePdf(title: string, sub: string, head: string[], body: string[][], file: string) {
+async function buildStructuredPdf(opts: {
+  reportTitle: string
+  scopeLine: string
+  generatedOn: string
+  tab: string
+  kpi?: Record<string, any>
+  insights?: string[]
+  rows: Record<string, string>[]
+  sourceRows: Record<string, string>[]
+}) {
   const { jsPDF } = await import('jspdf')
   const autoTable = (await import('jspdf-autotable')).default
-  const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' })
-  doc.setFontSize(14); doc.text(title, 14, 14)
-  doc.setFontSize(9); doc.setTextColor(100); doc.text(sub, 14, 20)
-  autoTable(doc, { head: [head], body, startY: 25, styles: { fontSize: 8 }, headStyles: { fillColor: [4, 120, 87] } })
-  doc.save(file)
-}
 
-const Card = ({ title, note, children }: { title: string; note?: string; children: ReactNode }) => (
-  <section data-pdf className="rounded bg-white p-3 shadow">
-    <h3 className="font-bold">{title}</h3>
-    {note && <p className="mb-1 text-xs text-gray-500">{note}</p>}
-    {children}
-  </section>
-)
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' })
+  const logo = await loadLogoDataUrl()
 
-function Bars({ data, bars, vertical, refs, height = 240, domain }: {
-  data: any[]; bars: { key: string; color: string; name?: string }[]; vertical?: boolean
-  refs?: number[]; height?: number; domain?: [number, number] }) {
-  const tick = { fontSize: 11 }
-  return (
-    <ResponsiveContainer width="100%" height={height}>
-      <BarChart data={data} layout={vertical ? 'vertical' : 'horizontal'} margin={{ top: 8, right: 16, left: 0, bottom: 0 }}>
-        <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
-        <XAxis {...((vertical ? { type: 'number', domain } : { dataKey: 'name' }) as any)} tick={tick} />
-        <YAxis {...((vertical ? { type: 'category', dataKey: 'name', width: 110 } : { domain }) as any)} tick={tick} />
-        <Tooltip />
-        {bars.length > 1 && <Legend />}
-        {refs?.map(v => vertical
-          ? <ReferenceLine key={v} x={v} stroke={C.red} strokeDasharray="4 4" />
-          : <ReferenceLine key={v} y={v} stroke={C.red} strokeDasharray="4 4" />)}
-        {bars.map(b => (
-          <Bar key={b.key} dataKey={b.key} name={b.name ?? b.key} fill={b.color} isAnimationActive={false}>
-            {data.some(d => d.fill) && data.map((d, i) => <Cell key={i} fill={d.fill ?? b.color} />)}
-          </Bar>))}
-      </BarChart>
-    </ResponsiveContainer>
-  )
-}
+  // Page 1: Institutional Cover & Scope
+  if (logo) {
+    doc.addImage(logo, 'PNG', 14, 16, 22, 22)
+  }
+  doc.setFontSize(9)
+  doc.setTextColor(180, 83, 9)
+  doc.text('P. R. POTE PATIL COLLEGE OF MEDICAL SCIENCES AYURVED, AMRAVATI', 42, 21)
 
-function Overview({ d, terms }: { d: any; terms: T[] }) {
-  if (d.empty) return <p className="rounded bg-white p-4 text-gray-500 shadow">No attendance recorded for these filters.</p>
-  const k = d.kpi
-  const tiles: [string, string, boolean?][] = [
-    ['Overall attendance', p(k.overall)], ['Theory (min 75%)', p(k.theory.percent), k.theory.percent !== null && k.theory.percent < 75],
-    ['Practical + activity (min 80%)', p(k.practical.percent), k.practical.percent !== null && k.practical.percent < 80],
-    ['Classes held', String(k.classes)], ['Students', String(k.students)],
-    ['Below minimum', String(k.short), k.short > 0], ['Borderline (within 5 pts)', String(k.borderline)],
-    ['Bunking incidents', String(k.bunks), k.bunks > 0], ['Excused entries', String(k.excused)]]
-  const cls = (id: number) => { const t = terms.find(x => x.id === id); return t ? termLabel(t) : '' }
-  return (
-    <div className="space-y-3">
-      <Card title="Summary">
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
-          {tiles.map(([l, v, bad]) => (
-            <div key={l} className="rounded border p-2"><div className="text-xs text-gray-500">{l}</div>
-              <div className={`text-xl font-bold ${bad ? 'text-red-600' : ''}`}>{v}</div></div>))}
-        </div>
-      </Card>
-      <Card title="Key insights">
-        <ul className="list-disc space-y-1 pl-5 text-sm">{d.insights.map((s: string, i: number) => <li key={i}>{s}</li>)}</ul>
-      </Card>
-      <Card title="Daily attendance trend" note="Blue: each day. Green dashed: 7-day average. Red line: 75%.">
-        <ResponsiveContainer width="100%" height={260}>
-          <LineChart data={d.daily} margin={{ top: 8, right: 16, left: 0, bottom: 0 }}>
-            <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
-            <XAxis dataKey="date" tick={{ fontSize: 10 }} tickFormatter={(v: string) => v.slice(5)} />
-            <YAxis domain={[0, 100]} tick={{ fontSize: 11 }} /><Tooltip /><Legend />
-            <ReferenceLine y={75} stroke={C.red} strokeDasharray="4 4" />
-            <Line dataKey="percent" name="Daily %" stroke={C.blue} dot={false} isAnimationActive={false} />
-            <Line dataKey="avg7" name="7-day average" stroke={C.green} strokeDasharray="5 3" dot={false} isAnimationActive={false} />
-          </LineChart>
-        </ResponsiveContainer>
-      </Card>
-      <Card title="Attendance by subject" note="Red lines: 75% (theory) and 80% (practical + activity).">
-        <Bars data={d.subjects} domain={[0, 100]} refs={[75, 80]}
-          bars={[{ key: 'theory', color: C.blue, name: 'Theory' }, { key: 'practical', color: C.green, name: 'Practical + activity' }]} />
-      </Card>
-      <div className="grid gap-3 md:grid-cols-2">
-        <Card title="By weekday" note="Which days students skip most."><Bars data={d.weekday} domain={[0, 100]} refs={[75]} bars={[{ key: 'percent', color: C.blue, name: 'Attendance %' }]} /></Card>
-        <Card title="By time of day" note="Attendance by the hour a class starts."><Bars data={d.hour} domain={[0, 100]} refs={[75]} bars={[{ key: 'percent', color: C.green, name: 'Attendance %' }]} /></Card>
-      </div>
-      <div className="grid gap-3 md:grid-cols-2">
-        <Card title="Students by attendance band" note="Red bands are below 75%."><Bars data={d.bands} bars={[{ key: 'value', color: C.green, name: 'Students' }]} /></Card>
-        <Card title="Present / absent / excused">
-          <ResponsiveContainer width="100%" height={240}>
-            <PieChart><Pie data={d.mix} dataKey="value" nameKey="name" outerRadius={80} label isAnimationActive={false}>
-              {d.mix.map((m: any, i: number) => <Cell key={i} fill={m.fill} />)}</Pie><Tooltip /><Legend /></PieChart>
-          </ResponsiveContainer>
-        </Card>
-      </div>
-      {d.offenders.length > 0 && (
-        <div className="grid gap-3 md:grid-cols-2">
-          <Card title="Most frequent bunkers" note="Present in the first class of the day, absent later.">
-            <Bars vertical data={d.offenders} height={Math.max(180, d.offenders.length * 28)} bars={[{ key: 'value', color: C.red, name: 'Incidents' }]} /></Card>
-          <Card title="Subjects students leave during">
-            <Bars data={d.hotspots} bars={[{ key: 'value', color: C.amber, name: 'Incidents' }]} /></Card>
-        </div>)}
-      <Card title="Students below the minimum (lowest first)">
-        <div className="overflow-x-auto"><table className="w-full text-sm">
-          <thead className="text-left text-gray-500"><tr><th>Roll</th><th>Name</th><th>Class</th><th>Overall %</th><th>Subjects short</th><th>Bunks</th></tr></thead>
-          <tbody>{d.at_risk.map((s: any, i: number) => (
-            <tr key={i} className="border-t"><td className="py-1">{s.roll_no}</td><td>{s.name}</td><td>{cls(s.term_id)}</td>
-              <td className="font-bold text-red-600">{s.percent}%</td><td>{s.short_subjects}</td><td>{s.bunks}</td></tr>))}</tbody>
-        </table></div>
-        {d.at_risk.length === 0 && <p className="text-sm text-emerald-700">Everyone meets the minimum.</p>}
-      </Card>
-    </div>
-  )
+  doc.setFontSize(18)
+  doc.setTextColor(15, 23, 42)
+  doc.text(opts.reportTitle, 42, 30)
+
+  doc.setFontSize(10)
+  doc.setTextColor(71, 85, 105)
+  doc.text(opts.scopeLine, 14, 52)
+  doc.text(`Generated: ${opts.generatedOn}`, 14, 58)
+  doc.text('Statutory Thresholds: Theory 75% · Practical + Activity 80%', 14, 64)
+
+  if (opts.kpi) {
+    const kpiBody = [
+      ['Overall Attendance', fmtPct(opts.kpi.overall)],
+      ['Theory Attendance', fmtPct(opts.kpi.theory?.percent)],
+      ['Practical + Activity', fmtPct(opts.kpi.practical?.percent)],
+      ['Sessions Held', String(opts.kpi.classes ?? '—')],
+      ['Students Evaluated', String(opts.kpi.students ?? '—')],
+      ['Below Minimum', String(opts.kpi.short ?? '—')],
+      ['Bunking Incidents', String(opts.kpi.bunks ?? '—')],
+    ]
+    autoTable(doc, {
+      head: [['Key Metric', 'Value']],
+      body: kpiBody,
+      startY: 74,
+      theme: 'grid',
+      headStyles: { fillColor: [4, 120, 87] },
+      styles: { fontSize: 9 },
+    })
+  }
+
+  if (opts.insights?.length) {
+    const y = ((doc as any).lastAutoTable?.finalY ?? 130) + 10
+    doc.setFontSize(11)
+    doc.setTextColor(15, 23, 42)
+    doc.text('Key Findings', 14, y)
+    doc.setFontSize(9.5)
+    doc.setTextColor(51, 65, 85)
+    opts.insights.forEach((line, i) => {
+      doc.text(`• ${line}`, 16, y + 7 + i * 6, { maxWidth: 178 })
+    })
+  }
+
+  // Page 2: Primary Report Data
+  doc.addPage()
+  doc.setFontSize(14)
+  doc.setTextColor(15, 23, 42)
+  doc.text(`${opts.reportTitle} — Summary`, 14, 16)
+  if (opts.rows.length > 0) {
+    const head = Object.keys(opts.rows[0])
+    const body = opts.rows.map(r => head.map(h => r[h] ?? ''))
+    autoTable(doc, {
+      head: [head],
+      body,
+      startY: 22,
+      styles: { fontSize: 8 },
+      headStyles: { fillColor: [4, 120, 87] },
+    })
+  }
+
+  // Appendix: Source Data Used to Build This Report
+  doc.addPage()
+  doc.setFontSize(14)
+  doc.setTextColor(15, 23, 42)
+  doc.text('Appendix — Source Data Used in Report', 14, 16)
+  doc.setFontSize(9)
+  doc.setTextColor(100, 116, 139)
+  doc.text(opts.scopeLine, 14, 22)
+
+  const appendixRows = opts.sourceRows.length > 0 ? opts.sourceRows : opts.rows
+  if (appendixRows.length > 0) {
+    const head = Object.keys(appendixRows[0])
+    const body = appendixRows.slice(0, 500).map(r => head.map(h => r[h] ?? ''))
+    autoTable(doc, {
+      head: [head],
+      body,
+      startY: 28,
+      styles: { fontSize: 7.5 },
+      headStyles: { fillColor: [30, 41, 59] },
+    })
+  }
+
+  doc.save(`${opts.tab}-report-${opts.generatedOn}.pdf`)
 }
 
 export default function Reports() {
@@ -151,112 +166,536 @@ export default function Reports() {
   const [termId, setTermId] = useState('')
   const [start, setStart] = useState(ago(29))
   const [end, setEnd] = useState(today())
+  const [search, setSearch] = useState('')
+  const [shortOnly, setShortOnly] = useState(false)
+  const [sortBy, setSortBy] = useState<{ col: string; dir: 'asc' | 'desc' } | null>(null)
   const [res, setRes] = useState<{ key: string; data: any } | null>(null)
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
-  const root = useRef<HTMLDivElement>(null)
+
   const key = [tab, termId, start, end].join('|')
   const data = res?.key === key ? res.data : null
 
-  useEffect(() => { api('/terms').then(setTerms).catch(e => setErr(e.message)) }, [])
+  useEffect(() => {
+    api('/terms')
+      .then(setTerms)
+      .catch(e => setErr(e.message))
+  }, [])
+
   useEffect(() => {
     let live = true
     setErr('')
     const q = new URLSearchParams({ start, end })
     if (termId && tab !== 'teachers') q.set('term_id', termId)
     api(`/reports/${tab === 'overview' ? 'analytics' : tab}?${q}`)
-      .then(r => { if (live) setRes({ key, data: r }) })
-      .catch(e => { if (live) { setErr(e.message); setRes({ key, data: tab === 'overview' ? { empty: true } : [] }) } })
-    return () => { live = false }
+      .then(r => {
+        if (live) setRes({ key, data: r })
+      })
+      .catch(e => {
+        if (live) {
+          setErr(e.message)
+          setRes({ key, data: tab === 'overview' ? { empty: true } : [] })
+        }
+      })
+    return () => {
+      live = false
+    }
   }, [key])
 
-  const cls = (r: any) => { const t = terms.find(x => x.id === r.term_id); return t ? termLabel(t) : '' }
-  const stu = (r: any) => `/mentees/${r.student_id}`
+  const termLabelFor = (id: number) => {
+    const t = terms.find(x => x.id === id)
+    return t ? termLabel(t) : ''
+  }
+
   const TABS: Record<string, { label: string; cols: Col[] }> = {
     overview: { label: 'Overview', cols: [] },
-    shortage: { label: 'Shortage', cols: [
-      { h: 'Class', v: cls }, { h: 'Roll', v: r => r.roll_no }, { h: 'Name', v: r => r.name, to: stu },
-      { h: 'Subject', v: r => r.subject }, { h: 'Type', v: r => kindLabel(r.kind) },
-      { h: 'Attended', v: r => `${r.attended}/${r.total}` }, { h: '%', v: r => r.percent }, { h: 'Required %', v: r => r.required }] },
-    bunks: { label: 'Bunking', cols: [
-      { h: 'Date', v: r => r.date }, { h: 'Class', v: cls }, { h: 'Roll', v: r => r.roll_no },
-      { h: 'Name', v: r => r.name, to: stu }, { h: 'Present in first class', v: r => r.first },
-      { h: 'Absent from later', v: r => (r.missed ?? []).join('; ') }] },
-    excused: { label: 'Excused', cols: [
-      { h: 'Date', v: r => r.date }, { h: 'Class', v: cls }, { h: 'Roll', v: r => r.roll_no },
-      { h: 'Name', v: r => r.name, to: stu }, { h: 'Subject', v: r => r.subject },
-      { h: 'Type', v: r => r.kind }, { h: 'Reason', v: r => r.reason ?? '' }] },
-    daily: { label: 'Daily summary', cols: [
-      { h: 'Date', v: r => r.date }, { h: 'Class', v: cls }, { h: 'Classes held', v: r => r.sessions },
-      { h: 'Present', v: r => r.present }, { h: 'Absent', v: r => r.absent }, { h: 'Excused', v: r => r.excused },
-      { h: 'Attendance %', v: r => r.percent }] },
-    teachers: { label: 'Teachers', cols: [
-      { h: 'Teacher', v: r => r.teacher }, { h: 'Scheduled', v: r => r.scheduled }, { h: 'Conducted', v: r => r.conducted },
-      { h: 'Missed', v: r => r.missed }, { h: 'Cancelled', v: r => r.cancelled },
-      { h: 'Substituted out', v: r => r.substituted_out }, { h: 'Substituted in', v: r => r.substituted_in },
-      { h: 'Not marked yet', v: r => r.pending }] },
-    mentors: { label: 'Mentors', cols: [
-      { h: 'Mentor', v: r => r.mentor }, { h: 'Mentees', v: r => r.mentees },
-      { h: 'Students with shortage', v: r => r.students_short }, { h: 'Shortage entries', v: r => r.shortage_entries }] },
+    shortage: {
+      label: 'Shortage',
+      cols: [
+        { h: 'Class', v: r => termLabelFor(r.term_id) },
+        { h: 'Roll', v: r => r.roll_no },
+        { h: 'Name', v: r => r.name, to: r => `/mentees/${r.student_id}` },
+        { h: 'Subject', v: r => r.subject },
+        { h: 'Type', v: r => kindLabel(r.kind) },
+        { h: 'Attended', v: r => `${r.attended}/${r.total}` },
+        { h: '%', v: r => r.percent },
+        { h: 'Required %', v: r => r.required },
+      ],
+    },
+    bunks: {
+      label: 'Bunking',
+      cols: [
+        { h: 'Date', v: r => r.date },
+        { h: 'Class', v: r => termLabelFor(r.term_id) },
+        { h: 'Roll', v: r => r.roll_no },
+        { h: 'Name', v: r => r.name, to: r => `/mentees/${r.student_id}` },
+        { h: 'First class', v: r => r.first },
+        { h: 'Missed later', v: r => (r.missed ?? []).join('; ') },
+      ],
+    },
+    excused: {
+      label: 'Excused',
+      cols: [
+        { h: 'Date', v: r => r.date },
+        { h: 'Class', v: r => termLabelFor(r.term_id) },
+        { h: 'Roll', v: r => r.roll_no },
+        { h: 'Name', v: r => r.name, to: r => `/mentees/${r.student_id}` },
+        { h: 'Subject', v: r => r.subject },
+        { h: 'Reason', v: r => r.reason ?? '' },
+      ],
+    },
+    daily: {
+      label: 'Daily',
+      cols: [
+        { h: 'Date', v: r => r.date },
+        { h: 'Class', v: r => termLabelFor(r.term_id) },
+        { h: 'Sessions', v: r => r.sessions },
+        { h: 'Present', v: r => r.present },
+        { h: 'Absent', v: r => r.absent },
+        { h: 'Excused', v: r => r.excused },
+        { h: '%', v: r => r.percent },
+      ],
+    },
+    teachers: {
+      label: 'Teachers',
+      cols: [
+        { h: 'Teacher', v: r => r.teacher },
+        { h: 'Scheduled', v: r => r.scheduled },
+        { h: 'Conducted', v: r => r.conducted },
+        { h: 'Missed', v: r => r.missed },
+        { h: 'Cancelled', v: r => r.cancelled },
+        { h: 'Sub out', v: r => r.substituted_out },
+        { h: 'Sub in', v: r => r.substituted_in },
+        { h: 'Pending', v: r => r.pending },
+      ],
+    },
+    mentors: {
+      label: 'Mentors',
+      cols: [
+        { h: 'Mentor', v: r => r.mentor },
+        { h: 'Mentees', v: r => r.mentees },
+        { h: 'Short', v: r => r.students_short },
+        { h: 'Entries', v: r => r.shortage_entries },
+      ],
+    },
   }
-  const cur = TABS[tab]
-  const term = terms.find(t => t.id === Number(termId))
-  const sub = `${term ? termLabel(term) : 'All classes'} · ${start} to ${end} · generated ${new Date().toLocaleDateString()}`
-  const ready = data && !(tab === 'overview' ? data.empty : !data.length)
 
-  const csv = () => downloadCsv(`${tab}-report.csv`, data.map((r: any) => Object.fromEntries(cur.cols.map(c => [c.h, String(c.v(r))]))))
-  const pdf = async () => {
-    setBusy(true); setErr('')
+  const cur = TABS[tab]
+  const selectedTerm = terms.find(t => t.id === Number(termId))
+  const scopeLine = `${selectedTerm ? termLabel(selectedTerm) : 'All classes'} · ${start} to ${end}`
+  const generatedOn = new Date().toLocaleDateString('en-IN')
+
+  const filteredTableRows = useMemo(() => {
+    if (!Array.isArray(data)) return []
+    const q = search.trim().toLowerCase()
+    const base = q
+      ? data.filter((r: any) =>
+          cur.cols.some(c => String(c.v(r) ?? '').toLowerCase().includes(q)),
+        )
+      : data
+    if (!sortBy) return base
+    const col = cur.cols.find(c => c.h === sortBy.col)
+    if (!col) return base
+    return [...base].sort((a, b) => {
+      const av = col.v(a)
+      const bv = col.v(b)
+      const cmp =
+        typeof av === 'number' && typeof bv === 'number'
+          ? av - bv
+          : String(av).localeCompare(String(bv))
+      return sortBy.dir === 'asc' ? cmp : -cmp
+    })
+  }, [data, search, sortBy, cur.cols])
+
+  const filteredRisk = useMemo(() => {
+    const list: any[] = data?.at_risk ?? []
+    const q = search.trim().toLowerCase()
+    return list.filter(s => {
+      if (shortOnly && s.short_subjects < 2) return false
+      if (!q) return true
+      return s.name.toLowerCase().includes(q) || String(s.roll_no).toLowerCase().includes(q)
+    })
+  }, [data?.at_risk, search, shortOnly])
+
+  const ready =
+    data && (tab === 'overview' ? !data.empty : filteredTableRows.length > 0)
+
+  const toggleSort = (h: string) =>
+    setSortBy(prev =>
+      prev?.col === h
+        ? { col: h, dir: prev.dir === 'asc' ? 'desc' : 'asc' }
+        : { col: h, dir: 'asc' },
+    )
+
+  const exportCsv = () => {
+    if (tab === 'overview') {
+      const src = data?.source_data?.subject_summary ?? []
+      downloadCsv(`overview-source-${end}.csv`, src)
+      return
+    }
+    downloadCsv(
+      `${tab}-report-${end}.csv`,
+      filteredTableRows.map((r: any) =>
+        Object.fromEntries(cur.cols.map(c => [c.h, String(c.v(r) ?? '')])),
+      ),
+    )
+  }
+
+  const exportPdf = async () => {
+    if (!data) return
+    setBusy(true)
+    setErr('')
     try {
-      if (tab === 'overview') await sectionsPdf(root.current!, 'Attendance report', sub, `attendance-overview-${end}.pdf`)
-      else await tablePdf(`${cur.label} report`, sub, cur.cols.map(c => c.h),
-        data.map((r: any) => cur.cols.map(c => String(c.v(r)))), `${tab}-report-${end}.pdf`)
-    } catch (e: any) { setErr(e.message) }
-    setBusy(false)
+      const rows =
+        tab === 'overview'
+          ? filteredRisk.map(s => ({
+              Roll: String(s.roll_no),
+              Name: s.name,
+              Class: termLabelFor(s.term_id),
+              Attendance: fmtPct(s.percent),
+              'Subjects Short': String(s.short_subjects),
+              Bunks: String(s.bunks),
+            }))
+          : filteredTableRows.map((r: any) =>
+              Object.fromEntries(cur.cols.map(c => [c.h, String(c.v(r) ?? '')])),
+            )
+
+      const sourceRows =
+        tab === 'overview'
+          ? (data.source_data?.subject_summary ?? []).map((r: any) => ({
+              Class: termLabelFor(r.term_id ?? Number(termId)),
+              Roll: String(r.roll_no),
+              Student: r.name,
+              Subject: r.subject,
+              Type: r.kind,
+              Attended: `${r.attended}/${r.total}`,
+              Pct: fmtPct(r.percent),
+              Min: `${r.required}%`,
+              Short: r.short ? 'Yes' : 'No',
+            }))
+          : rows
+
+      await buildStructuredPdf({
+        reportTitle: `${cur.label} Report`,
+        scopeLine,
+        generatedOn,
+        tab,
+        kpi: data.kpi,
+        insights: data.insights,
+        rows,
+        sourceRows,
+      })
+    } catch (e: any) {
+      setErr(e.message)
+    } finally {
+      setBusy(false)
+    }
   }
 
   return (
-    <div className="space-y-3">
-      <h1 className="text-xl font-bold">Reports</h1>
-      <div className="flex flex-wrap gap-1">
-        {Object.entries(TABS).map(([k, t]) => (
-          <button key={k} onClick={() => setTab(k)}
-            className={`rounded px-3 py-1 text-sm ${tab === k ? 'bg-emerald-700 text-white' : 'bg-white shadow'}`}>{t.label}</button>))}
-      </div>
-      <div className="flex flex-wrap items-center gap-2 text-sm">
-        {tab !== 'teachers' && (
-          <select className="rounded border p-1" value={termId} onChange={e => setTermId(e.target.value)}>
-            <option value="">All classes</option>
-            {terms.map(t => <option key={t.id} value={t.id}>{termLabel(t)}</option>)}</select>)}
-        <input type="date" className="rounded border p-1" value={start} onChange={e => setStart(e.target.value)} />
-        <span>to</span>
-        <input type="date" className="rounded border p-1" value={end} max={today()} onChange={e => setEnd(e.target.value)} />
-        <button className="rounded border bg-white px-2 py-1" onClick={() => { setStart(ago(6)); setEnd(today()) }}>7 days</button>
-        <button className="rounded border bg-white px-2 py-1" onClick={() => { setStart(ago(29)); setEnd(today()) }}>30 days</button>
-        {term?.start_date && <button className="rounded border bg-white px-2 py-1" onClick={() => { setStart(term.start_date!); setEnd(today()) }}>Since class start</button>}
-        <span className="ml-auto" />
-        {tab !== 'overview' && <button className="rounded border bg-white px-3 py-1 disabled:opacity-40" disabled={!ready} onClick={csv}>CSV</button>}
-        <button className="rounded bg-emerald-700 px-3 py-1 text-white disabled:opacity-40" disabled={!ready || busy} onClick={pdf}>
-          {busy ? 'Preparing PDF…' : 'Download PDF'}</button>
-      </div>
-      {tab === 'shortage' && <p className="text-xs text-gray-500">Counted over the chosen dates. Use "Since class start" for the full-term figure. Minimums: theory 75%, practical + activity 80%.</p>}
-      {err && <p className="text-red-600">{err}</p>}
+    <div className="space-y-4">
+      <PageHeader
+        title="Reports"
+        description="Compliance analytics, shortage registers, and structured PDF/CSV exports."
+      />
 
-      {data === null && <p className="text-gray-500">Loading…</p>}
-      {data && tab === 'overview' && <div ref={root}><Overview d={data} terms={terms} /></div>}
-      {data && tab !== 'overview' && (
-        <div className="overflow-x-auto rounded bg-white shadow">
-          <table className="w-full text-sm">
-            <thead className="bg-gray-50 text-left"><tr>{cur.cols.map(c => <th key={c.h} className="p-2">{c.h}</th>)}</tr></thead>
-            <tbody>
-              {data.map((r: any, i: number) => (
-                <tr key={i} className="border-t">
-                  {cur.cols.map(c => <td key={c.h} className="p-2">{c.to ? <Link className="underline" to={c.to(r)}>{c.v(r)}</Link> : c.v(r)}</td>)}
-                </tr>))}
-              {data.length === 0 && !err && <tr><td colSpan={cur.cols.length} className="p-3 text-gray-500">Nothing to report for these filters.</td></tr>}
-            </tbody>
-          </table>
+      <Card className="space-y-3 p-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap gap-1.5">
+            {Object.entries(TABS).map(([k, t]) => (
+              <button
+                key={k}
+                type="button"
+                onClick={() => {
+                  setTab(k)
+                  setSortBy(null)
+                }}
+                className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                  tab === k
+                    ? 'bg-accent text-white'
+                    : 'border border-line bg-surface-subtle text-ink-muted hover:text-ink'
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+          <input
+            type="search"
+            value={search}
+            onChange={e => setSearch(e.target.value)}
+            placeholder="Filter rows..."
+            className="h-8 w-44 rounded-md border border-line-strong bg-surface px-2.5 text-xs text-ink"
+          />
         </div>
+
+        <div className="flex flex-wrap items-center gap-2 border-t border-line pt-3 text-xs">
+          {tab !== 'teachers' && (
+            <select
+              aria-label="Class filter"
+              className={selectCls}
+              value={termId}
+              onChange={e => setTermId(e.target.value)}
+            >
+              <option value="">All classes</option>
+              {terms.map(t => (
+                <option key={t.id} value={t.id}>
+                  {termLabel(t)}
+                </option>
+              ))}
+            </select>
+          )}
+          <input
+            type="date"
+            className={selectCls}
+            value={start}
+            onChange={e => setStart(e.target.value)}
+          />
+          <span className="text-ink-subtle">to</span>
+          <input
+            type="date"
+            className={selectCls}
+            value={end}
+            max={today()}
+            onChange={e => setEnd(e.target.value)}
+          />
+          <Button
+            className="min-h-8 px-2.5 text-xs"
+            onClick={() => {
+              setStart(ago(6))
+              setEnd(today())
+            }}
+          >
+            7d
+          </Button>
+          <Button
+            className="min-h-8 px-2.5 text-xs"
+            onClick={() => {
+              setStart(ago(29))
+              setEnd(today())
+            }}
+          >
+            30d
+          </Button>
+          {selectedTerm?.start_date && (
+            <Button
+              className="min-h-8 px-2.5 text-xs"
+              onClick={() => {
+                setStart(selectedTerm.start_date!)
+                setEnd(today())
+              }}
+            >
+              Term start
+            </Button>
+          )}
+
+          <div className="ml-auto flex items-center gap-2">
+            <Button className="min-h-8 px-3 text-xs" disabled={!ready} onClick={exportCsv}>
+              CSV
+            </Button>
+            <Button
+              variant="primary"
+              className="min-h-8 px-3 text-xs"
+              disabled={!ready || busy}
+              loading={busy}
+              onClick={() => void exportPdf()}
+            >
+              {busy ? 'Building PDF…' : 'Download PDF'}
+            </Button>
+          </div>
+        </div>
+      </Card>
+
+      {err && <ErrorState message={err} />}
+
+      {data === null && (
+        <Card className="space-y-3 p-5">
+          <Skeleton className="h-6 w-48" />
+          <Skeleton className="h-60 w-full" />
+        </Card>
+      )}
+
+      {data && tab === 'overview' && (
+        data.empty ? (
+          <Card>
+            <EmptyState title="No attendance recorded for these filters" />
+          </Card>
+        ) : (
+          <div className="space-y-3">
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+              {[
+                ['Overall', fmtPct(data.kpi.overall), false],
+                [
+                  'Theory (75%)',
+                  fmtPct(data.kpi.theory?.percent),
+                  data.kpi.theory?.percent !== null && data.kpi.theory?.percent < 75,
+                ],
+                [
+                  'Practical (80%)',
+                  fmtPct(data.kpi.practical?.percent),
+                  data.kpi.practical?.percent !== null && data.kpi.practical?.percent < 80,
+                ],
+                ['Below min', String(data.kpi.short), data.kpi.short > 0],
+              ].map(([label, val, bad]) => (
+                <Card key={label as string} className="px-3.5 py-2.5">
+                  <div className="text-[11px] font-medium uppercase tracking-wider text-ink-subtle">
+                    {label}
+                  </div>
+                  <div
+                    className={`mt-0.5 text-xl font-semibold tabular-nums ${
+                      bad ? 'text-red-700' : 'text-ink'
+                    }`}
+                  >
+                    {val}
+                  </div>
+                </Card>
+              ))}
+            </div>
+
+            <div className="grid gap-3 lg:grid-cols-2">
+              <Card className="p-4">
+                <h3 className="text-sm font-semibold text-ink">Daily attendance trend</h3>
+                <p className="mb-2 text-xs text-ink-subtle">Daily % vs 7-day rolling average</p>
+                <ResponsiveContainer width="100%" height={240}>
+                  <LineChart data={data.daily}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
+                    <XAxis dataKey="date" tick={{ fontSize: 10 }} tickFormatter={v => String(v).slice(5)} />
+                    <YAxis domain={[0, 100]} tick={{ fontSize: 11 }} />
+                    <Tooltip />
+                    <Legend />
+                    <ReferenceLine y={75} stroke={C.red} strokeDasharray="4 4" />
+                    <Line dataKey="percent" name="Daily %" stroke={C.blue} dot={false} />
+                    <Line dataKey="avg7" name="7d avg" stroke={C.green} strokeDasharray="4 3" dot={false} />
+                  </LineChart>
+                </ResponsiveContainer>
+              </Card>
+
+              <Card className="p-4">
+                <h3 className="text-sm font-semibold text-ink">Subject compliance</h3>
+                <p className="mb-2 text-xs text-ink-subtle">Theory (75%) and Practical + activity (80%)</p>
+                <ResponsiveContainer width="100%" height={240}>
+                  <BarChart data={data.subjects}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
+                    <XAxis dataKey="name" tick={{ fontSize: 10 }} />
+                    <YAxis domain={[0, 100]} tick={{ fontSize: 11 }} />
+                    <Tooltip />
+                    <Legend />
+                    <ReferenceLine y={75} stroke={C.red} strokeDasharray="4 4" />
+                    <Bar dataKey="theory" name="Theory" fill={C.blue} />
+                    <Bar dataKey="practical" name="Practical" fill={C.green} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </Card>
+            </div>
+
+            <Card className="overflow-hidden">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-surface-subtle/60 px-4 py-2.5">
+                <h3 className="text-sm font-semibold text-ink">Students below minimum</h3>
+                <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-ink-muted">
+                  <input
+                    type="checkbox"
+                    checked={shortOnly}
+                    onChange={e => setShortOnly(e.target.checked)}
+                    className="accent-accent"
+                  />
+                  2+ subjects short
+                </label>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="min-w-full border-collapse text-sm">
+                  <thead className="bg-surface-subtle text-left text-xs font-medium text-ink-muted">
+                    <tr className="border-b border-line">
+                      <th className="px-4 py-2">Roll</th>
+                      <th className="px-4 py-2">Name</th>
+                      <th className="px-4 py-2">Class</th>
+                      <th className="px-4 py-2">Attendance</th>
+                      <th className="px-4 py-2">Short</th>
+                      <th className="px-4 py-2">Bunks</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-line">
+                    {filteredRisk.map((s: any) => (
+                      <tr key={s.student_id} className="hover:bg-surface-subtle/60">
+                        <td className="px-4 py-2 font-mono text-xs tabular-nums">{s.roll_no}</td>
+                        <td className="px-4 py-2 font-medium">
+                          <Link className="text-accent hover:underline" to={`/mentees/${s.student_id}`}>
+                            {s.name}
+                          </Link>
+                        </td>
+                        <td className="px-4 py-2 text-ink-muted">{termLabelFor(s.term_id)}</td>
+                        <td className="px-4 py-2 font-semibold tabular-nums text-red-700">
+                          {fmtPct(s.percent)}
+                        </td>
+                        <td className="px-4 py-2 tabular-nums">{s.short_subjects}</td>
+                        <td className="px-4 py-2 tabular-nums">{s.bunks}</td>
+                      </tr>
+                    ))}
+                    {filteredRisk.length === 0 && (
+                      <tr>
+                        <td colSpan={6}>
+                          <EmptyState title="No students match this filter" />
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </Card>
+          </div>
+        )
+      )}
+
+      {data && tab !== 'overview' && (
+        <Card className="overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="min-w-full border-collapse text-sm">
+              <thead className="bg-surface-subtle">
+                <tr className="border-b border-line text-left text-xs font-medium text-ink-muted">
+                  {cur.cols.map(c => (
+                    <th key={c.h} className="px-4 py-2.5">
+                      <button
+                        type="button"
+                        onClick={() => toggleSort(c.h)}
+                        className="inline-flex items-center gap-1 hover:text-ink"
+                      >
+                        {c.h}
+                        {sortBy?.col === c.h && (
+                          <span className="text-[10px]">
+                            {sortBy.dir === 'asc' ? '▲' : '▼'}
+                          </span>
+                        )}
+                      </button>
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-line">
+                {filteredTableRows.map((r: any, i: number) => (
+                  <tr key={i} className="hover:bg-surface-subtle/60">
+                    {cur.cols.map(c => (
+                      <td key={c.h} className="px-4 py-2.5 tabular-nums">
+                        {c.to ? (
+                          <Link className="font-medium text-accent hover:underline" to={c.to(r)}>
+                            {c.v(r)}
+                          </Link>
+                        ) : (
+                          c.v(r)
+                        )}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+                {filteredTableRows.length === 0 && (
+                  <tr>
+                    <td colSpan={cur.cols.length}>
+                      <EmptyState title="Nothing to report for these filters" />
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </Card>
       )}
     </div>
   )
