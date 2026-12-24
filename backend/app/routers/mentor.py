@@ -15,7 +15,7 @@ viewer = require(Role.super_admin, Role.principal, Role.hod, Role.teacher)
 @router.get("/mentees")
 def mentees(me: User = Depends(viewer), db: Session = Depends(get_db)):
     pairs = db.execute(select(User, Enrollment).join(Enrollment, Enrollment.student_id == User.id)
-                       .where(User.mentor_id == me.id, Enrollment.status == ES.active)
+                       .where(User.mentor_id == me.id, Enrollment.status.in_([ES.active, ES.provisional]))
                        .order_by(Enrollment.roll_no)).all()
     ids = [u.id for u, _ in pairs]
     by = defaultdict(list)
@@ -44,7 +44,8 @@ def mentee(sid: int, term_id: int | None = None, me: User = Depends(viewer), db:
                          .order_by(Enrollment.id.desc())).all()
     if not enrolls:
         raise HTTPException(404, "Not enrolled in any class")
-    cur = next((e for e in enrolls if e.term_id == term_id), enrolls[0])
+    cur = (next((e for e in enrolls if e.term_id == term_id), None)
+           or next((e for e in enrolls if e.status in (ES.active, ES.provisional)), enrolls[0]))
     rows = stats.fetch(db, cur.term_id, [sid])
     summ = stats.summarize(rows)
     mentor = db.get(User, st.mentor_id) if st.mentor_id else None

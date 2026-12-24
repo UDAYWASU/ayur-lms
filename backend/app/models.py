@@ -10,7 +10,7 @@ def FK(t, **kw): return mapped_column(ForeignKey(f"{t}.id"), **kw)
 class Role(str, enum.Enum):
     super_admin="super_admin"; principal="principal"; hod="hod"; teacher="teacher"; student="student"
 class EnrollStatus(str, enum.Enum):
-    active="active"; promoted="promoted"; carrying="carrying"; detained="detained"; passed="passed"
+        active="active"; promoted="promoted"; carrying="carrying"; detained="detained"; passed="passed";awaiting_result="awaiting_result"; provisional="provisional"; reverted="reverted"
 class Group(str, enum.Enum):
     all="all"; A="A"; B="B"
 class Kind(str, enum.Enum):
@@ -21,6 +21,9 @@ class SessionStatus(str, enum.Enum):
     scheduled="scheduled"; conducted="conducted"; missed="missed"; substituted="substituted"; cancelled="cancelled"
 class AttStatus(str, enum.Enum):
     present="present"; absent="absent"; excused="excused"
+class LeaveStatus(str, enum.Enum):
+    pending="pending"; approved="approved"; rejected="rejected"; cancelled="cancelled"
+
 
 class Department(Base):
     __tablename__ = "departments"
@@ -116,6 +119,7 @@ class ClassSession(Base):
     taken_by: Mapped[int | None] = FK("users")
     topic: Mapped[str | None]
     marked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # starts 24h window
+    photo_key: Mapped[str | None]
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 class Attendance(Base):
@@ -225,3 +229,24 @@ class Backlog(Base):
     origin_term_id: Mapped[int] = FK("class_terms")
     cleared: Mapped[bool] = mapped_column(default=False)
     cleared_on: Mapped[date | None]
+
+class LeaveRequest(Base):
+    __tablename__ = "leave_requests"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    applicant_id: Mapped[int] = FK("users", index=True)
+    from_date: Mapped[date]
+    to_date: Mapped[date]
+    reason: Mapped[str]
+    status: Mapped[LeaveStatus] = mapped_column(E(LeaveStatus), default=LeaveStatus.pending)
+    decided_by: Mapped[int | None] = FK("users")
+    decision_note: Mapped[str | None]
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+class Notice(Base):
+    __tablename__ = "notices"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    title: Mapped[str]
+    body: Mapped[str]
+    expires_on: Mapped[date | None]
+    created_by: Mapped[int] = FK("users")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

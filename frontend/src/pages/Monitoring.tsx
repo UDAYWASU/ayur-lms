@@ -12,6 +12,7 @@ import {
   Skeleton,
 } from '../components/ui'
 import { Badge, hm, prof, today, type Sess } from './Sessions'
+import { Link } from 'react-router-dom'
 
 const ago = (n: number) => new Date(Date.now() - n * 864e5).toLocaleDateString('en-CA')
 const SUMMARY_KEYS = ['conducted', 'substituted', 'missed', 'cancelled', 'scheduled'] as const
@@ -123,10 +124,7 @@ export default function Monitoring() {
                       <td className="whitespace-nowrap px-3 py-2.5 tabular-nums">
                         {hm(s.start_time)}–{hm(s.end_time)}
                       </td>
-                      <td className="px-3 py-2.5">
-                        {s.subject} · B{s.batch_no} {prof(s.phase)}
-                        {s.group !== 'all' && ` (${s.group})`}
-                      </td>
+                  <td><Link className="underline" to={`/sessions/${s.id}`}>{s.subject}</Link> · B{s.batch_no} {prof(s.phase)}{s.group !== 'all' && ` (${s.group})`}</td>
                       <td className="px-3 py-2.5 text-ink-muted">{s.teachers.join(', ')}</td>
                       <td className="px-3 py-2.5 text-ink-muted">{s.taken_by ?? '—'}</td>
                       <td className="px-3 py-2.5">{s.topic ?? '—'}</td>

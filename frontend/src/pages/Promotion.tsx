@@ -129,7 +129,7 @@ export default function Promotion() {
 
   const src = terms.find(t => t.id === srcId)
   const targets = terms.filter(t => src && t.batch_no === src.batch_no && t.phase === src.phase + 1)
-  const active = useMemo(() => students.filter(s => s.status === 'active'), [students])
+  const active = useMemo(() => students.filter(s => ['active', 'awaiting_result'].includes(s.status)), [students])
   const detained = students.filter(s => s.status === 'detained')
   const phaseSubs = subjects.filter(s => src && s.phase === src.phase)
 
@@ -146,6 +146,19 @@ export default function Promotion() {
     if (targets.length === 1) setTgtId(targets[0].id)
   }, [srcId, terms])
 
+  useEffect(() => {
+    if (!tgtId) return
+    api(`/terms/${tgtId}/students`).then((r: Stu[]) => {
+      const prov = new Map(r.filter(x => x.status === 'provisional').map(x => [x.student_id, x.roll_no]))
+      if (!prov.size) return
+      setRolls(p => {
+        const n = { ...p }
+        students.forEach(s => { const v = prov.get(s.student_id); if (v && !n[s.enrollment_id]) n[s.enrollment_id] = v })
+        return n
+      })
+    }).catch(() => {})
+  }, [tgtId, students])
+  
   const failsOf = (id: number) => fails[id] ?? []
   const moves = (id: number) => Boolean(src && src.phase < 3 && failsOf(id).length <= 2)
   const toggle = (id: number, sid: number) =>
@@ -202,6 +215,20 @@ export default function Promotion() {
     }
   }
 
+  const pendingNow = students.filter(s => s.status === 'active').length
+  const provisional = async () => {
+    if (!tgtId) return setErr('Choose the next professional first')
+    if (!confirm(`Move ${pendingNow} students to the next professional provisionally?`)) return
+    setErr(''); setMsg('')
+    const items = students.filter(s => s.status === 'active').map(s => ({
+      enrollment_id: s.enrollment_id, roll_no: rolls[s.enrollment_id]?.trim() || null, group: groups[s.enrollment_id] ?? null }))
+    try {
+      const r = await api(`/terms/${srcId}/provisional`, { body: { target_term_id: tgtId, items } })
+      setMsg(`${r.moved} students moved provisionally.`)
+      studentsFetch.reload()
+    } catch (e: any) { setErr(e.message) }
+  }
+
   return (
     <div className="space-y-5">
       <PageHeader title="Promotion" description="Promote batches, record detainments, and clear backlogs." />
@@ -240,6 +267,10 @@ export default function Promotion() {
               </select>
             </>
           )}
+{src && src.phase < 3 && pendingNow > 0 &&
+  <button onClick={provisional} className="rounded border px-3 py-1 text-sm">
+    Promote provisionally (results awaited)
+  </button>}
           <label className="ml-auto inline-flex min-h-10 cursor-pointer items-center gap-2 text-ink-muted">
             <input
               type="checkbox"

@@ -22,7 +22,8 @@ import Promotion from './pages/Promotion'
 import Reports from './pages/Reports'
 import Mentees from './pages/Mentees'
 import MenteeDetail from './pages/MenteeDetail'
-
+import Leaves from './pages/Leaves'
+import Notices from './pages/Notices'
 
 class RouteErrorBoundary extends Component<
   { children: ReactNode },
@@ -65,6 +66,7 @@ export default function App() {
           <Route path="/login" element={<Login />} />
           <Route path="/change-password" element={<ChangePassword />} />
           <Route element={<Guard />}>
+            <Route path="leaves" element={<Leaves />} />
             <Route path="subjects" element={<Subjects />} />
             <Route path="subjects/:oid" element={<Subject />} />
             <Route path="subjects/:oid/tests/:tid" element={<TestManage />} />
@@ -92,6 +94,9 @@ export default function App() {
           <Route element={<Guard roles={['student']} />}>
             <Route path="my-attendance" element={<MyAttendance />} />
           </Route>
+        <Route element={<Guard roles={['super_admin', 'principal']} />}>
+          <Route path="notices" element={<Notices />} />
+        </Route>
         </Routes>
       </BrowserRouter>
     </RouteErrorBoundary>

@@ -8,11 +8,7 @@ type NavGroup = {
 }
 
 function getNavGroups(role?: string): NavGroup[] {
-  const main: [string, string][] = [
-    ['/', 'Home'],
-    ['/timetable', 'Timetable'],
-    ['/subjects', 'Subjects'],
-  ]
+  const main: [string, string][] = [['/', 'Home'], ['/timetable', 'Timetable'], ['/subjects', 'Subjects'], ['/leaves', 'Leave']]
   if (role === 'student') main.push(['/my-attendance', 'My attendance'])
   else main.push(['/sessions', 'Attendance'])
 
@@ -31,6 +27,10 @@ if (role === 'super_admin' || role === 'principal' || role === 'hod') {
       ['/timetable/edit', 'Edit timetable'],
       ['/reports', 'Reports'],
     )
+  }
+
+  if (role === 'super_admin' || role === 'principal') {
+    admin.push(['/notices', 'Notices'])
   }
 
   groups.push({ label: 'Administration', items: admin })

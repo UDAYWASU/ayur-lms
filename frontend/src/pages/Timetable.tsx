@@ -22,7 +22,7 @@ export default function Timetable() {
     const t: Term[] = await api('/terms')
     if (isStudent) {
       const h = await api('/me/history')
-      const cur = [...(h.enrollments ?? [])]
+        const cur = [...h.enrollments].reverse().find((e: any) => ['active', 'provisional'].includes(e.status))
         .reverse()
         .find((e: { status: string; term_id: number }) => e.status === 'active')
       return { terms: t, defaultTermId: cur ? cur.term_id : '' }

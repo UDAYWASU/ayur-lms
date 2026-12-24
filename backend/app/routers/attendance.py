@@ -8,10 +8,12 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from ..db import get_db
 from ..models import (Attendance, ClassSession, ClassTerm, EnrollStatus, Enrollment, Group,
-                      Offering, Role, SessionStatus as St, Slot, Subject, User,AttStatus, Kind)
+                      Offering, Role, SessionStatus as St, Slot, Subject, User,AttStatus, Kind,LeaveRequest, LeaveStatus)
 from ..security import require
 from .timetable import slots_of, version_on
 from ..stats import overall, report
+from .. import storage
+from .content import Sign, own_key, signed
 
 router = APIRouter(tags=["attendance"])
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -69,7 +71,7 @@ def get_session(db, session_id):
 def roster(db, s):
     q = (select(Enrollment, User).join(User, User.id == Enrollment.student_id)
          .join(Offering, Offering.term_id == Enrollment.term_id)
-         .where(Offering.id == s.offering_id, Enrollment.status == EnrollStatus.active)
+         .where(Offering.id == s.offering_id, Enrollment.status.in_([EnrollStatus.active, EnrollStatus.provisional]))
          .order_by(Enrollment.roll_no))
     if s.batch_group != Group.all:
         q = q.where(Enrollment.batch_group == s.batch_group)
@@ -103,8 +105,11 @@ def detail(session_id: int, u: User = Depends(staff), db: Session = Depends(get_
     if not visible(db, u, s):
         raise HTTPException(403, "Not allowed")
     marks = {r.enrollment_id: r for r in db.scalars(select(Attendance).where(Attendance.session_id == s.id))}
-    return {**brief(db, s), "students": [
-        {"enrollment_id": e.id, "roll_no": e.roll_no, "name": x.name,
+    leave = set(db.scalars(select(LeaveRequest.applicant_id).where(
+        LeaveRequest.status == LeaveStatus.approved, LeaveRequest.from_date <= s.on_date,
+        LeaveRequest.to_date >= s.on_date)))
+    return {**brief(db, s), "has_photo": bool(s.photo_key), "students": [
+        {"enrollment_id": e.id, "roll_no": e.roll_no, "name": x.name, "on_leave": x.id in leave,
          "status": marks[e.id].status if e.id in marks else None,
          "reason": marks[e.id].reason if e.id in marks else None}
         for e, x in roster(db, s)]}
@@ -117,6 +122,7 @@ class Mark(BaseModel):
     topic: str = Field(min_length=3, max_length=500)
     kind: Kind | None = None            # lecture type actually conducted
     records: dict[int, Item]            # enrollment_id -> status
+    photo_key: str | None = None
 
 @router.put("/sessions/{session_id}/attendance")
 def mark(session_id: int, body: Mark, u: User = Depends(marker), db: Session = Depends(get_db)):
@@ -136,6 +142,12 @@ def mark(session_id: int, body: Mark, u: User = Depends(marker), db: Session = D
         raise HTTPException(400, "Send every student of this class exactly once")
     if any(v.status == AttStatus.excused and len((v.reason or "").strip()) < 3 for v in body.records.values()):
         raise HTTPException(400, "Excused students need a written reason")
+    if not body.photo_key and not s.photo_key:
+        raise HTTPException(400, "Attach a photo of the class before submitting")
+    old_photo = s.photo_key
+    if body.photo_key:
+        own_key(body.photo_key, f"sessions/{s.id}/photo")
+        s.photo_key = body.photo_key
     if u.role != Role.super_admin:
         s.taken_by = u.id
     regular = [t.id for t in teachers_of(db, s)]
@@ -149,6 +161,8 @@ def mark(session_id: int, body: Mark, u: User = Depends(marker), db: Session = D
                           reason=v.reason.strip() if v.status == AttStatus.excused else None)
                for k, v in body.records.items())
     db.commit()
+    if old_photo and body.photo_key and old_photo != body.photo_key:
+        storage.remove(old_photo)
     return {"status": s.status}
 
 class Substitute(BaseModel):
@@ -228,3 +242,19 @@ def my_attendance(u: User = Depends(student), db: Session = Depends(get_db)):
         subs = report(db, t, u.id)
         out.append({"term_id": t, "subjects": subs, "overall": overall(subs)})
     return out
+
+@router.post("/sessions/{session_id}/photo-url")
+def photo_url(session_id: int, body: Sign, u: User = Depends(marker), db: Session = Depends(get_db)):
+    s = get_session(db, session_id)
+    if u.role != Role.super_admin and not may_take(db, u, s):
+        raise HTTPException(403, "This is not your class")
+    return signed(f"sessions/{session_id}/photo", body)
+
+@router.get("/sessions/{session_id}/photo")
+def class_photo(session_id: int, u: User = Depends(staff), db: Session = Depends(get_db)):
+    s = get_session(db, session_id)
+    if not visible(db, u, s):
+        raise HTTPException(403, "Not allowed")
+    if not s.photo_key:
+        raise HTTPException(404, "No photo")
+    return {"url": storage.download_url(s.photo_key, "class-photo.jpg")}

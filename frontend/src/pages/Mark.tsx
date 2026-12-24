@@ -1,17 +1,27 @@
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { api } from '../api'
+import { api, putFile } from '../api'
 import { useAuth } from '../auth'
 import { Badge, hm, prof } from './Sessions'
 
 type St = 'present' | 'absent' | 'excused'
 type Rec = { status: St; reason: string }
-type Stu = { enrollment_id: number; roll_no: string; name: string; status: St | null; reason: string | null }
+type Stu = { enrollment_id: number; roll_no: string; name: string; status: St | null; reason: string | null; on_leave: boolean }
 const OPT: [St, string, string][] = [
   ['present', 'P', 'bg-emerald-600 text-white'], ['absent', 'A', 'bg-red-600 text-white'],
   ['excused', 'E', 'bg-amber-500 text-white']]
 const tone: Record<St, string> = {
   present: 'border-emerald-300 bg-emerald-50', absent: 'border-red-300 bg-red-50', excused: 'border-amber-300 bg-amber-50' }
+
+async function shrink(file: File): Promise<File> {
+  const bmp = await createImageBitmap(file)
+  const k = Math.min(1, 1280 / Math.max(bmp.width, bmp.height))
+  const c = document.createElement('canvas')
+  c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k)
+  c.getContext('2d')!.drawImage(bmp, 0, 0, c.width, c.height)
+  const blob: Blob = await new Promise(r => c.toBlob(b => r(b!), 'image/jpeg', 0.8))
+  return new File([blob], 'class-photo.jpg', { type: 'image/jpeg' })
+}
 
 export default function Mark() {
   const { id } = useParams()
@@ -27,15 +37,22 @@ export default function Mark() {
   const [sub, setSub] = useState('')
   const [st, setSt] = useState('cancelled')
   const [reason, setReason] = useState('')
+  const [photo, setPhoto] = useState<File | null>(null)
+  const [preview, setPreview] = useState('')
+  const [oldUrl, setOldUrl] = useState('')
+  const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const [msg, setMsg] = useState('')
 
   const load = () => api(`/sessions/${id}`).then(x => {
     setD(x)
-    setRec(Object.fromEntries(x.students.map((s: Stu) =>
-      [s.enrollment_id, { status: s.status ?? 'present', reason: s.reason ?? '' }])))
+    setRec(Object.fromEntries(x.students.map((s: Stu) => [s.enrollment_id, {
+      status: s.status ?? (s.on_leave ? 'excused' : 'present'),
+      reason: s.reason ?? (s.on_leave ? 'Approved leave' : '') }])))
     setTopic(x.status === 'conducted' || x.status === 'substituted' ? x.topic ?? '' : '')
     setKind(x.kind)
+    setOldUrl('')
+    if (x.has_photo) api(`/sessions/${id}/photo`).then(r => setOldUrl(r.url)).catch(() => {})
   }).catch(e => setErr(e.message))
   useEffect(() => { load() }, [id])
   useEffect(() => {
@@ -46,17 +63,32 @@ export default function Mark() {
     setErr(''); setMsg('')
     try { await fn(); setMsg(ok); await load() } catch (e: any) { setErr(e.message) }
   }
+  const pick = async (f?: File) => {
+    if (!f) return
+    setErr('')
+    try { const s = await shrink(f); setPhoto(s); setPreview(URL.createObjectURL(s)) }
+    catch { setErr('Could not read that image') }
+  }
   if (!d) return <p>{err || 'Loading…'}</p>
   const count = (k: St) => Object.values(rec).filter(r => r.status === k).length
   const closed = d.status === 'cancelled' || d.status === 'missed'
   const setAll = (status: St) => setRec(Object.fromEntries(Object.keys(rec).map(k => [k, { status, reason: '' }])))
   const setOne = (eid: number, patch: Partial<Rec>) => setRec({ ...rec, [eid]: { ...rec[eid], ...patch } })
-  const save = () => {
+
+  const save = async () => {
+    setErr(''); setMsg('')
     const bad = d.students.find((s: Stu) => rec[s.enrollment_id].status === 'excused' && rec[s.enrollment_id].reason.trim().length < 3)
-    if (bad) { setErr(`Write a reason for ${bad.name} (excused)`); return }
-    const records = Object.fromEntries(Object.entries(rec).map(([k, v]) =>
-      [k, { status: v.status, reason: v.status === 'excused' ? v.reason.trim() : null }]))
-    act(() => api(`/sessions/${id}/attendance`, { method: 'PUT', body: { topic, kind, records } }), 'Saved')
+    if (bad) return setErr(`Write a reason for ${bad.name} (excused)`)
+    if (!photo && !d.has_photo) return setErr('Attach a photo of the class before submitting')
+    setBusy(true)
+    try {
+      const photo_key = photo ? (await putFile(`/sessions/${id}/photo-url`, photo)).key : null
+      const records = Object.fromEntries(Object.entries(rec).map(([k, v]) =>
+        [k, { status: v.status, reason: v.status === 'excused' ? v.reason.trim() : null }]))
+      await api(`/sessions/${id}/attendance`, { method: 'PUT', body: { topic, kind, records, photo_key } })
+      setPhoto(null); setPreview(''); setMsg('Saved'); await load()
+    } catch (e: any) { setErr(e.message) }
+    setBusy(false)
   }
 
   return (
@@ -106,7 +138,7 @@ export default function Mark() {
               return (
                 <div key={s.enrollment_id} className={`rounded border p-2 text-sm ${tone[r.status]}`}>
                   <div className="flex items-center justify-between gap-2">
-                    <span>{s.roll_no} · {s.name}</span>
+                    <span>{s.roll_no} · {s.name}{s.on_leave && <span className="ml-1 text-xs text-amber-700">on leave</span>}</span>
                     <span className="flex gap-1">
                       {OPT.map(([k, l, c]) => (
                         <button key={k} disabled={!canMark} onClick={() => setOne(s.enrollment_id, { status: k })}
@@ -119,13 +151,27 @@ export default function Mark() {
                 </div>)
             })}
           </div>
+
+          <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
+            <b>Class photo{canMark && ' (required)'}</b>
+            {canMark && <>
+              <label className="cursor-pointer rounded border px-3 py-2">Take photo
+                <input type="file" accept="image/*" capture="environment" hidden onChange={e => { pick(e.target.files?.[0]); e.target.value = '' }} /></label>
+              <label className="cursor-pointer rounded border px-3 py-2">Choose image
+                <input type="file" accept="image/*" hidden onChange={e => { pick(e.target.files?.[0]); e.target.value = '' }} /></label></>}
+            {(preview || oldUrl)
+              ? <img src={preview || oldUrl} alt="Class" className="h-24 rounded border" />
+              : <span className="text-gray-500">No photo yet</span>}
+          </div>
+
           {canMark && (
             <div className="mt-3 flex flex-wrap gap-2">
               <select className="rounded border p-2 text-sm" value={kind} onChange={e => setKind(e.target.value)} title="Lecture type">
                 <option value="theory">Theory</option><option value="practical">Practical</option><option value="activity">Activity</option></select>
               <input className="min-w-64 flex-1 rounded border p-2 text-sm" placeholder="Topic covered (required)"
                 value={topic} onChange={e => setTopic(e.target.value)} />
-              <button className="rounded bg-emerald-700 px-4 py-2 text-sm text-white" onClick={save}>Save attendance</button>
+              <button disabled={busy} className="rounded bg-emerald-700 px-4 py-2 text-sm text-white disabled:opacity-50" onClick={save}>
+                {busy ? 'Saving…' : 'Save attendance'}</button>
             </div>
           )}
         </div>

@@ -13,7 +13,7 @@ router = APIRouter(tags=["content"])
 anyone = require(*Role)
 author = require(Role.super_admin, Role.hod, Role.teacher)
 learner = require(Role.student)
-LIVE = [ES.active, ES.carrying]
+LIVE = [ES.active, ES.carrying, ES.provisional]
 
 def get_or_404(db, model, id):
     if not (x := db.get(model, id)):
